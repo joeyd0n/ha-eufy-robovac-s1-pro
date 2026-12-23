@@ -6,7 +6,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 import asyncio
 import logging
-import time
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, DOMAIN, MAINTENANCE_ITEMS, RobovacDPs
 from .coordinators import EufyTuyaDataUpdateCoordinator
@@ -79,12 +78,6 @@ def _add_room_buttons(config_entry: ConfigEntry, robot_map, async_add_devices: A
 class VacuumControlButton(CoordinatorEntity, ButtonEntity):
     """Base class for vacuum control buttons."""
     
-    AVAILABILITY_GRACE_PERIOD = 90
-    
-    def __init__(self, coordinator: EufyTuyaDataUpdateCoordinator) -> None:
-        super().__init__(coordinator=coordinator)
-        self._last_valid_time = time.time()
-    
     @property
     def device_info(self) -> DeviceInfo:
         """Return device info."""
@@ -95,15 +88,6 @@ class VacuumControlButton(CoordinatorEntity, ButtonEntity):
             model="RoboVac S1 Pro (T2080)",
         )
     
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        if self.coordinator.data is not None:
-            self._last_valid_time = time.time()
-            return True
-        
-        time_since_valid = time.time() - self._last_valid_time
-        return time_since_valid < self.AVAILABILITY_GRACE_PERIOD
 
 
 class StartCleaningButton(VacuumControlButton):
@@ -120,25 +104,22 @@ class StartCleaningButton(VacuumControlButton):
         """Start a new cleaning session."""
         logger.info("Start Cleaning button pressed")
         
-        try:
-            # Send start command
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["start"]})
-            await asyncio.sleep(0.5)
-            
-            # Set mode to smart cleaning
-            await self.coordinator.tuya_client.async_set({"5": "smart"})
-            await asyncio.sleep(1.0)
-            
-            # Send cleaning command to confirm
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["cleaning"]})
-            await asyncio.sleep(0.5)
-            
-            # Refresh state
-            await self.coordinator.async_request_refresh()
-            
-            logger.info("Start cleaning command sent successfully")
-        except Exception as e:
-            logger.error(f"Failed to start cleaning: {e}")
+        # Send start command
+        await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["start"]})
+        await asyncio.sleep(0.5)
+        
+        # Set mode to smart cleaning
+        await self.coordinator.async_set_dps({"5": "smart"})
+        await asyncio.sleep(1.0)
+        
+        # Send cleaning command to confirm
+        await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["cleaning"]})
+        await asyncio.sleep(0.5)
+        
+        # Refresh state
+        await self.coordinator.async_request_refresh()
+        
+        logger.info("Start cleaning command sent successfully")
 
 
 class PauseButton(VacuumControlButton):
@@ -155,21 +136,18 @@ class PauseButton(VacuumControlButton):
         """Pause the vacuum."""
         logger.info("Pause button pressed")
         
-        try:
-            # Send pause command
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["pause"]})
-            await asyncio.sleep(0.3)
-            
-            # Set mode to pause
-            await self.coordinator.tuya_client.async_set({"5": "pause"})
-            await asyncio.sleep(0.5)
-            
-            # Refresh state
-            await self.coordinator.async_request_refresh()
-            
-            logger.info("Pause command sent successfully")
-        except Exception as e:
-            logger.error(f"Failed to pause: {e}")
+        # Send pause command
+        await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["pause"]})
+        await asyncio.sleep(0.3)
+        
+        # Set mode to pause
+        await self.coordinator.async_set_dps({"5": "pause"})
+        await asyncio.sleep(0.5)
+        
+        # Refresh state
+        await self.coordinator.async_request_refresh()
+        
+        logger.info("Pause command sent successfully")
 
 
 class ResumeButton(VacuumControlButton):
@@ -186,21 +164,18 @@ class ResumeButton(VacuumControlButton):
         """Resume cleaning from pause."""
         logger.info("Resume button pressed")
         
-        try:
-            # Send cleaning/resume command
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["cleaning"]})
-            await asyncio.sleep(0.3)
-            
-            # Set mode to smart cleaning
-            await self.coordinator.tuya_client.async_set({"5": "smart"})
-            await asyncio.sleep(0.5)
-            
-            # Refresh state
-            await self.coordinator.async_request_refresh()
-            
-            logger.info("Resume command sent successfully")
-        except Exception as e:
-            logger.error(f"Failed to resume: {e}")
+        # Send cleaning/resume command
+        await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["cleaning"]})
+        await asyncio.sleep(0.3)
+        
+        # Set mode to smart cleaning
+        await self.coordinator.async_set_dps({"5": "smart"})
+        await asyncio.sleep(0.5)
+        
+        # Refresh state
+        await self.coordinator.async_request_refresh()
+        
+        logger.info("Resume command sent successfully")
 
 
 class ReturnToDockButton(VacuumControlButton):
@@ -217,21 +192,18 @@ class ReturnToDockButton(VacuumControlButton):
         """Send vacuum back to dock."""
         logger.info("Return to Dock button pressed")
         
-        try:
-            # Send return command
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["return"]})
-            await asyncio.sleep(0.3)
-            
-            # Set mode to charge
-            await self.coordinator.tuya_client.async_set({"5": "charge"})
-            await asyncio.sleep(0.5)
-            
-            # Refresh state
-            await self.coordinator.async_request_refresh()
-            
-            logger.info("Return to dock command sent successfully")
-        except Exception as e:
-            logger.error(f"Failed to return to dock: {e}")
+        # Send return command
+        await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["return"]})
+        await asyncio.sleep(0.3)
+        
+        # Set mode to charge
+        await self.coordinator.async_set_dps({"5": "charge"})
+        await asyncio.sleep(0.5)
+        
+        # Refresh state
+        await self.coordinator.async_request_refresh()
+        
+        logger.info("Return to dock command sent successfully")
 
 
 class CleanRoomButton(VacuumControlButton):
@@ -292,7 +264,7 @@ class MaintenanceResetButton(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEnti
     @property
     def available(self) -> bool:
         """Return if entity is available."""
-        return self.coordinator.data is not None and RobovacDPs.ROBOVAC_REPLACE_DPS_ID_115 in self.coordinator.data
+        return super().available and RobovacDPs.ROBOVAC_REPLACE_DPS_ID_115 in self.coordinator.data
 
     async def async_press(self) -> None:
-        await self.coordinator.tuya_client.async_set({RobovacDPs.ROBOVAC_REPLACE_DPS_ID_115: self.dp_value_to_set})
+        await self.coordinator.async_set_dps({RobovacDPs.ROBOVAC_REPLACE_DPS_ID_115: self.dp_value_to_set})

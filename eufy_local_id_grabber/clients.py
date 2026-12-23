@@ -3,6 +3,7 @@ import json
 import math
 import random
 import string
+import threading
 import time
 import uuid
 from hashlib import md5, sha256
@@ -38,6 +39,13 @@ DEFAULT_EUFY_HEADERS = {
     "country": "US",
     "Accept-Encoding": "gzip",
 }
+
+
+REQUEST_TIMEOUT = 15  # seconds
+
+
+class TuyaAPIError(Exception):
+    """The Tuya cloud could not be reached or refused the request."""
 
 
 DEFAULT_TUYA_HEADERS = {"User-Agent": "TY-UA=APP/Android/2.4.0/SDK/null"}
@@ -104,6 +112,7 @@ class EufyHomeSession:
                 "email": email,
                 "password": password,
             },
+            timeout=REQUEST_TIMEOUT,
         )
 
         resp.raise_for_status()
@@ -121,7 +130,7 @@ class EufyHomeSession:
         if not self.session.headers["token"] or not self.session.headers["uid"]:
             self.login(self.email, self.password)
 
-        resp = self.session.request(*args, **kwargs)
+        resp = self.session.request(*args, timeout=REQUEST_TIMEOUT, **kwargs)
         resp.raise_for_status()
 
         return resp.json()
@@ -151,6 +160,7 @@ class TuyaAPISession:
         self.country_code = country_code
 
         self.base_url = TUYA_INITIAL_BASE_URL
+        self._lock = threading.RLock()  # requests come from several executor threads
 
     def url(self, path):
         return urljoin(self.base_url, path)
@@ -238,6 +248,18 @@ class TuyaAPISession:
         query_params: dict = None,
         _requires_session=True,
     ):
+        with self._lock:
+            try:
+                return self._send_request(action, version, data, query_params, _requires_session)
+            except TuyaAPIError as e:
+                if not _requires_session or "SESSION" not in str(e).upper():
+                    raise
+                # The login has expired
+                self.session_id = None
+                self.default_query_params.pop("sid", None)
+                return self._send_request(action, version, data, query_params, _requires_session)
+
+    def _send_request(self, action, version, data, query_params, _requires_session):
         if not self.session_id and _requires_session:
             self.acquire_session()
 
@@ -255,22 +277,26 @@ class TuyaAPISession:
         query_params = {**self.default_query_params, **extra_query_params}
         encoded_post_data = self.encode_post_data(data)
 
-        resp = self.session.post(
-            self.url("/api.json"),
-            params={
-                **query_params,
-                "sign": self.get_signature(query_params, encoded_post_data),
-            },
-            # why do they send JSON as a single form-encoded value instead of just putting it directly in the body?
-            # they spent more time implementing the stupid request signature system than actually designing a good API
-            data={"postData": encoded_post_data} if encoded_post_data else None,
-        )
-
-        resp.raise_for_status()
-        data = resp.json()
+        try:
+            resp = self.session.post(
+                self.url("/api.json"),
+                params={
+                    **query_params,
+                    "sign": self.get_signature(query_params, encoded_post_data),
+                },
+                # why do they send JSON as a single form-encoded value instead of just putting it directly in the body?
+                # they spent more time implementing the stupid request signature system than actually designing a good API
+                data={"postData": encoded_post_data} if encoded_post_data else None,
+                timeout=REQUEST_TIMEOUT,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except (requests.RequestException, ValueError) as e:
+            # The original message holds the full URL, including the login session
+            raise TuyaAPIError(f"{action} failed: {type(e).__name__}") from None
 
         if "result" not in data:
-            raise Exception(f"No 'result' key in the response - the entire response is {data}.")
+            raise TuyaAPIError(f"{action} failed: {data.get('errorCode')} ({data.get('errorMsg')})")
 
         return data["result"]
 
@@ -342,17 +368,7 @@ class TuyaAPISession:
         Every call reserves a session on the vacuum for hours unless it is used,
         so only call this right before opening one.
         """
-        action = "m.ipc.v4.rtc.config.get"
-        data = {"devId": device_id}
-        try:
-            result = self._request(action=action, data=data)
-        except Exception as e:
-            if "SESSION" not in str(e).upper():
-                raise
-            # The login from startup has expired
-            self.session_id = None
-            self.default_query_params.pop("sid", None)
-            result = self._request(action=action, data=data)
+        result = self._request(action="m.ipc.v4.rtc.config.get", data={"devId": device_id})
 
         p2p = result.get("p2pConfig") or {}
         return {

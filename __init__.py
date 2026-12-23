@@ -6,14 +6,16 @@ import asyncio
 import logging
 from datetime import timedelta
 
+import requests
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MANUAL_DEVICES, CONF_MAP, DOMAIN, PLATFORMS
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .discovery import discover
-from .eufy_local_id_grabber.clients import EufyHomeSession, TuyaAPISession
+from .eufy_local_id_grabber.clients import EufyHomeSession, TuyaAPIError, TuyaAPISession
 from .robot_map import RobotMap
 
 logger = logging.getLogger(__name__)
@@ -34,15 +36,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     try:
         user_info = await hass.async_add_executor_job(client.get_user_info)
-        logger.debug("Eufy user info: %s", user_info)
-        #        # eufy_device_list = await hass.async_add_executor_job(client.get_devices)
-        # logger.debug("Eufy device list: %s", eufy_device_list)
 
         tuya_session = TuyaAPISession(username=f'eh-{user_info["id"]}', country_code=user_info["phone_code"])
         homes = await hass.async_add_executor_job(tuya_session.list_homes)
-        logger.debug("Tuya homes: %s", homes)
+        logger.debug("Found %d Tuya homes", len(homes))
 
-        hass.data[DOMAIN][entry.entry_id].setdefault(CONF_DISCOVERED_DEVICES, {})        # Check if manual devices are configured
+        hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES] = {}
+        # Check if manual devices are configured
         manual_devices = entry.data.get(CONF_MANUAL_DEVICES, {})
         
         if manual_devices:
@@ -54,8 +54,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # Use automatic discovery
             await _setup_discovered_devices(hass, entry, tuya_session, homes)
 
+        if not hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES]:
+            raise ConfigEntryNotReady("No vacuum found on the local network")
+
+    except ConfigEntryNotReady:
+        raise
+    except (requests.RequestException, TuyaAPIError) as e:
+        if isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code in (400, 401, 403):
+            # Most likely a wrong password: retrying could lock the account
+            logger.error("Eufy refused the login (HTTP %s)", e.response.status_code)
+            return False
+        raise ConfigEntryNotReady(f"Could not reach the Eufy cloud: {type(e).__name__}") from e
     except Exception:
-        # TODO: raise proper exception
         logger.exception("Exception when trying to get initial user info and devices")
         raise
     else:
@@ -81,6 +91,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return True
 
 
+async def _async_add_device(
+    hass: HomeAssistant, entry: ConfigEntry, tuya_session: TuyaAPISession, home_id, device: dict, host: str
+) -> None:
+    """Connect to one vacuum and register it for the platforms."""
+    device_id = device["devId"]
+    local_key = device["localKey"]
+
+    async def fetch_cloud_dps() -> dict | None:
+        devices = await hass.async_add_executor_job(tuya_session.list_devices, home_id)
+        return next((d.get("dps") for d in devices if d["devId"] == device_id), None)
+
+    coordinator = EufyTuyaDataUpdateCoordinator(
+        hass,
+        logger=logger,
+        name=DOMAIN,
+        update_interval=timedelta(seconds=30),
+        host=host,
+        device_id=device_id,
+        local_key=local_key,
+        fetch_cloud_dps=fetch_cloud_dps,
+    )
+    await coordinator.async_seed_dps(device.get("dps"))
+
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception as e:
+        # Still add the device, it might come online later
+        logger.warning("Could not get initial data for device %s at %s: %s", device_id, host, e)
+
+    hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES][f"{home_id}-{device_id}"] = {
+        CONF_COORDINATOR: coordinator,
+        CONF_MAP: RobotMap(hass, coordinator, tuya_session, host, local_key),
+    }
+
+
 async def _setup_manual_devices(hass: HomeAssistant, entry: ConfigEntry, tuya_session: TuyaAPISession, homes: list, manual_devices: dict) -> None:
     """Set up devices using manual IP configurations."""
     for home in homes:
@@ -92,7 +137,6 @@ async def _setup_manual_devices(hass: HomeAssistant, entry: ConfigEntry, tuya_se
             if device_id in manual_devices:
                 manual_config = manual_devices[device_id]
                 device_ip = manual_config["ip"]
-                local_key = device["localKey"]
 
                 logger.debug(
                     "Setting up manual device %s at %s (device ID: %s)",
@@ -101,37 +145,7 @@ async def _setup_manual_devices(hass: HomeAssistant, entry: ConfigEntry, tuya_se
                     device_id,
                 )
 
-                hass_entity_id = f'{home["groupId"]}-{device["devId"]}'
-
-                coordinator = EufyTuyaDataUpdateCoordinator(
-                    hass,
-                    logger=logger,
-                    name=DOMAIN,
-                    update_interval=timedelta(seconds=30),
-                    host=device_ip,
-                    device_id=device_id,
-                    local_key=local_key,
-                )
-
-                await coordinator.async_seed_dps(device.get("dps"))
-
-                # Try to get initial data, but don't fail if it doesn't work
-                try:
-                    await coordinator.async_config_entry_first_refresh()
-                    logger.info("Successfully connected to manual device %s at %s", device_id, device_ip)
-                except Exception as e:
-                    logger.warning(
-                        "Could not get initial data for manual device %s at %s: %s",
-                        device_id,
-                        device_ip,
-                        e,
-                    )
-                    # Still add the device, it might come online later
-
-                hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES][hass_entity_id] = {
-                    CONF_COORDINATOR: coordinator,
-                    CONF_MAP: RobotMap(hass, coordinator, tuya_session, device_ip, local_key),
-                }
+                await _async_add_device(hass, entry, tuya_session, home["groupId"], device, device_ip)
             else:
                 logger.debug("Device %s not configured for manual setup, skipping", device_id)
 
@@ -145,11 +159,11 @@ async def _setup_discovered_devices(hass: HomeAssistant, entry: ConfigEntry, tuy
         devices_for_home = await hass.async_add_executor_job(tuya_session.list_devices, home["groupId"])
 
         for device in devices_for_home:
-            logger.debug("Got Tuya device in home group %s: %s", home["groupId"], device)
+            # The device entry holds the local key: never log it whole
+            logger.debug("Got Tuya device %s in home group %s", device["devId"], home["groupId"])
 
             device_id = device["devId"]
-            local_key = device["localKey"]
-            
+
             logger.debug("Looking for device_id '%s' in detected devices", device_id)
 
             # Fix KeyError: use pop with default value None
@@ -163,36 +177,7 @@ async def _setup_discovered_devices(hass: HomeAssistant, entry: ConfigEntry, tuy
                     device_id,
                 )
 
-                hass_entity_id = f'{home["groupId"]}-{device["devId"]}'
-
-                coordinator = EufyTuyaDataUpdateCoordinator(
-                    hass,
-                    logger=logger,
-                    name=DOMAIN,
-                    update_interval=timedelta(seconds=30),
-                    host=device_ip,
-                    device_id=device_id,
-                    local_key=local_key,
-                )
-
-                await coordinator.async_seed_dps(device.get("dps"))
-
-                # Try to get initial data, but don't fail if it doesn't work
-                try:
-                    await coordinator.async_config_entry_first_refresh()
-                except Exception as e:
-                    logger.warning(
-                        "Could not get initial data for device %s at %s: %s",
-                        device_id,
-                        device_ip,
-                        e,
-                    )
-                    # Still add the device, it might come online later
-
-                hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES][hass_entity_id] = {
-                    CONF_COORDINATOR: coordinator,
-                    CONF_MAP: RobotMap(hass, coordinator, tuya_session, device_ip, local_key),
-                }
+                await _async_add_device(hass, entry, tuya_session, home["groupId"], device, device_ip)
             else:
                 logger.warning(
                     "Could not find device %s on the local network. "

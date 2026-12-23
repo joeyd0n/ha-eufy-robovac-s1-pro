@@ -1,11 +1,15 @@
+import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DOMAIN
-from .tuya import Message, TuyaDevice
+from .tuya import Message, TuyaDevice, TuyaException
 from .vacuum import RobovacState, decode_dps153_to_state
 
 logger = logging.getLogger(__name__)
@@ -18,6 +22,7 @@ logger = logging.getLogger(__name__)
 PUSH_ONLY_DPS = ("153", "154", "167")
 STORAGE_VERSION = 1
 SAVE_DELAY = 10  # seconds
+CLOUD_REFRESH_INTERVAL = 60  # seconds between cloud lookups when the connection keeps dropping
 
 
 def _push_only(dps: dict | None) -> dict:
@@ -32,16 +37,25 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
     and improved availability tracking.
     """
     
-    # FIXED: Grace period before considering data stale (in seconds)
-    DATA_STALENESS_THRESHOLD = 120  # 2 minutes
-    
-    def __init__(self, *args, host: str, device_id: str, local_key: str, **kwargs):
+    def __init__(
+        self,
+        *args,
+        host: str,
+        device_id: str,
+        local_key: str,
+        fetch_cloud_dps: Callable[[], Awaitable[dict | None]],
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
 
         self.tuya_client = TuyaDevice(device_id=device_id, local_key=local_key, host=host)
         
-        # FIXED: Track last successful update time
-        self._last_successful_update = time.time()
+        self.tuya_client.on_reconnect = self._on_reconnect
+        self._fetch_cloud_dps = fetch_cloud_dps
+        self._cloud_task: asyncio.Task | None = None
+        self._last_cloud_refresh = 0.0
+        self._pushed_since_reconnect: set[str] = set()
+
         self._cached_data = {}  # Preserve data during brief disconnections
 
         self._store = Store(self.hass, STORAGE_VERSION, f"{DOMAIN}.{device_id}")
@@ -74,14 +88,36 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
             [key for key in PUSH_ONLY_DPS if key not in self._cached_data],
         )
 
-    @property
-    def is_data_fresh(self) -> bool:
-        """Check if data is considered fresh (not stale).
-        
-        FIXED: Added data freshness check to help entities determine availability.
-        """
-        time_since_update = time.time() - self._last_successful_update
-        return time_since_update < self.DATA_STALENESS_THRESHOLD
+    async def async_set_dps(self, dps: dict) -> None:
+        """Send values to the vacuum; raises an error Home Assistant can show."""
+        try:
+            await self.tuya_client.async_set(dps)
+        except TuyaException as e:
+            raise HomeAssistantError(f"Could not reach the vacuum: {e}") from e
+
+    @callback
+    def _on_reconnect(self) -> None:
+        """Look up push-only values, which may have changed during the gap."""
+        self._pushed_since_reconnect.clear()
+        if self._cloud_task is None or self._cloud_task.done():
+            self._cloud_task = self.hass.async_create_background_task(
+                self._async_refresh_push_only(), f"{DOMAIN} cloud status"
+            )
+
+    async def _async_refresh_push_only(self) -> None:
+        wait = self._last_cloud_refresh + CLOUD_REFRESH_INTERVAL - time.monotonic()
+        if self._last_cloud_refresh and wait > 0:
+            await asyncio.sleep(wait)
+        self._last_cloud_refresh = time.monotonic()
+        try:
+            cloud = _push_only(await self._fetch_cloud_dps())
+        except Exception as e:
+            logger.debug("Could not look up the status in the cloud: %s", type(e).__name__)
+            return
+        # What the vacuum sent itself is newer
+        new = {key: value for key, value in cloud.items() if key not in self._pushed_since_reconnect}
+        logger.debug("Values refreshed from the cloud after a connection gap: %s", sorted(new))
+        self.handle_new_dps(new, async_set_updated_data_upon_change=True)
 
     def handle_new_dps(self, new_dps: dict, async_set_updated_data_upon_change: bool = False):
         """Process new DPS data from the device.
@@ -94,12 +130,6 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
         # Update with current coordinator data
         if self.data:
             existing_dps.update(self.data)
-
-        # FIXED: Receiving data at all proves the device is communicating -
-        # keep freshness alive even when values are unchanged. Previously an
-        # unchanged poll skipped this, eventually tripping the staleness logic.
-        if new_dps:
-            self._last_successful_update = time.time()
 
         # FIXED: Compare the MERGED result against the existing state.
         # The previous `new_dps != existing_dps` compared a (often partial)
@@ -142,58 +172,30 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
         """
         try:
             if message.payload and "dps" in message.payload:
+                self._pushed_since_reconnect.update(message.payload["dps"])
                 self.handle_new_dps(dict(message.payload["dps"]), async_set_updated_data_upon_change=True)
         except Exception as e:
             logger.warning(f"Error handling Tuya message: {e}")
 
     async def _async_update_data(self):
-        """Fetch data from the device.
-        
-        FIXED: Improved error handling and data preservation during failures.
+        """Ask the vacuum for its state and wait for the reply.
+
+        The reply itself arrives through handle_tuya_message.
         """
         try:
-            # note: this will call the tuya message handler above
-            # which will in turn call handle_tuya_message and may cause an extra update to the state machine
-            dps = dict((await self.tuya_client.async_get()) or {})
+            await self.tuya_client.async_poll()
+        except (TuyaException, asyncio.TimeoutError) as e:
+            # Keep the last values during brief network issues
+            if self.data is not None and self.tuya_client.is_available:
+                logger.debug("Poll failed, keeping the last values: %r", e)
+                return self.data
+            raise UpdateFailed(f"No reply from the vacuum: {e!r}") from e
 
-            # Initial DPS discovery logging
-            if dps and not self.data:
-                logger.info("=== Initial Eufy Robovac DPS Discovery ===")
-                logger.info("Device ID: %s", self.tuya_client.device_id)
-                logger.info("Total DPS found: %d", len(dps))
-                for dps_id, value in sorted(dps.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 999):
-                    logger.info("  DPS %s: %s (type: %s)", dps_id, value, type(value).__name__)
-                logger.info("=== End Initial Discovery ===")
-
-            result = self.handle_new_dps(dps)
-            
-            # Update success timestamp
-            if result:
-                self._last_successful_update = time.time()
-            
-            return result
-            
-        except Exception as e:
-            logger.warning(f"Failed to get data from device: {e}")
-            
-            # FIXED: Return cached data if available instead of raising error
-            # This prevents entities from going unavailable during brief network issues
-            if self._cached_data and self.is_data_fresh:
-                logger.info("Using cached data due to update failure")
-                return self._cached_data
-            
-            # If data is stale, raise error to mark entities as unavailable
-            raise UpdateFailed(f"Failed to get data from device: {e}")
+        return self.handle_new_dps({})
 
     async def async_shutdown(self):
-        """Shutdown the coordinator and cleanup.
-        
-        FIXED: Added proper cleanup method.
-        """
-        try:
-            if hasattr(self.tuya_client, 'async_shutdown'):
-                await self.tuya_client.async_shutdown()
-            else:
-                await self.tuya_client.async_disconnect()
-        except Exception as e:
-            logger.warning(f"Error during shutdown: {e}")
+        """Stop polling and close the connection."""
+        await super().async_shutdown()
+        if self._cloud_task:
+            self._cloud_task.cancel()
+        await self.tuya_client.async_shutdown()

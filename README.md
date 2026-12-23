@@ -1,6 +1,6 @@
 # Eufy RoboVac S1 Pro for Home Assistant
 
-A custom integration for the Eufy RoboVac S1 Pro (T2080). It signs in to your Eufy account at startup to get the device key and starting values, then controls the vacuum over your local network. The live map also needs the Tuya cloud to open each connection. You can set the vacuum's IP address by hand, so it also works across VLANs.
+A custom integration for the Eufy RoboVac S1 Pro (T2080). It signs in to your Eufy account at startup to get the device key and starting values, then controls the vacuum over your local network. After a dropped connection, it looks up the running status in the cloud once. The live map also needs the Tuya cloud to open each connection. You can set the vacuum's IP address by hand, so it also works across VLANs.
 
 ## Entities
 
@@ -52,7 +52,7 @@ Good to know:
 
 The vacuum only sends its running status, cleaning mode and totals when they change. The integration fills them in at startup from the Tuya device list, then from the last saved values. With debug logging on, look for `Starting values for push-only DPS` to see which were found. Running one cleaning cycle should fill in any that are missing.
 
-Logs contain your device ID and local IP addresses. Remove them before posting a log publicly.
+Logs contain your device ID and local IP addresses. Remove them before posting a log publicly. Debug logs from version 1.3.0 and earlier can also contain your vacuum's local key, so don't share those.
 
 ## Credits
 

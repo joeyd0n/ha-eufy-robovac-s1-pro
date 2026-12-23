@@ -24,10 +24,10 @@ class MapCamera(Camera):
     _attr_name = "Map"
     _attr_icon = "mdi:floor-plan"
     _attr_should_poll = False
-    _attr_content_type = "image/png"
 
     def __init__(self, robot_map: RobotMap) -> None:
         super().__init__()
+        self.content_type = "image/png"
         self._map = robot_map
         device_id = robot_map.coordinator.tuya_client.device_id
         self._attr_unique_id = f"{device_id}_map"

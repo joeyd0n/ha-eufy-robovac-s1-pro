@@ -42,7 +42,6 @@ class EufyVacuumConfigFlow(ConfigFlow, domain=DOMAIN):
 
             try:
                 user_info = await self.hass.async_add_executor_job(client.get_user_info)
-                logger.debug("Eufy user info: %s", user_info)
 
                 # Store credentials and user info for next steps
                 self._username = username
@@ -75,8 +74,8 @@ class EufyVacuumConfigFlow(ConfigFlow, domain=DOMAIN):
                         data={CONF_EMAIL: username, CONF_PASSWORD: password},
                     )
 
-            except Exception as e:
-                logger.exception("Error when logging in with %s", username)
+            except Exception:
+                logger.exception("Error when logging in")
                 errors["username"] = errors["password"] = "Username or password is incorrect"
 
         return self.async_show_form(step_id="user", data_schema=EUFY_LOGIN_SCHEMA, errors=errors)

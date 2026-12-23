@@ -3,7 +3,6 @@ import base64
 import logging
 from typing import Any
 import asyncio
-import time
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
@@ -163,15 +162,11 @@ class CleaningModeSelect(CoordinatorEntity, SelectEntity):
     _attr_name = "Cleaning Mode"
     _attr_icon = "mdi:broom"
     _attr_entity_category = EntityCategory.CONFIG
-    
-    # Grace period for availability
-    AVAILABILITY_GRACE_PERIOD = 90
 
     def __init__(self, coordinator):
         """Initialize the select entity."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.tuya_client.device_id}_cleaning_mode"
-        self._last_valid_time = time.time()
         self._last_option = None
         
     @property
@@ -183,17 +178,6 @@ class CleaningModeSelect(CoordinatorEntity, SelectEntity):
             name="Eufy RoboVac S1 Pro",
             model="RoboVac S1 Pro (T2080)",
         )
-
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        if self.coordinator.data is not None:
-            self._last_valid_time = time.time()
-            return True
-        
-        # Use grace period
-        time_since_valid = time.time() - self._last_valid_time
-        return time_since_valid < self.AVAILABILITY_GRACE_PERIOD
 
     @property
     def options(self) -> list[str]:
@@ -235,22 +219,19 @@ class CleaningModeSelect(CoordinatorEntity, SelectEntity):
         mode_config = CLEANING_MODES[selected_mode]
         logger.info(f"Setting cleaning mode to: {mode_config['name']}")
         
-        try:
-            # Set DPS 154
-            await self.coordinator.tuya_client.async_set({"154": mode_config["dps154"]})
-            await asyncio.sleep(0.5)
-            
-            # Set DPS 10 if needed (for mopping modes)
-            if mode_config["dps10"]:
-                await self.coordinator.tuya_client.async_set({"10": mode_config["dps10"]})
-            await asyncio.sleep(0.5)
-            
-            # Refresh state
-            await self.coordinator.async_request_refresh()
-            
-            logger.info(f"Cleaning mode set to: {mode_config['name']}")
-        except Exception as e:
-            logger.error(f"Failed to set cleaning mode: {e}")
+        # Set DPS 154
+        await self.coordinator.async_set_dps({"154": mode_config["dps154"]})
+        await asyncio.sleep(0.5)
+        
+        # Set DPS 10 if needed (for mopping modes)
+        if mode_config["dps10"]:
+            await self.coordinator.async_set_dps({"10": mode_config["dps10"]})
+        await asyncio.sleep(0.5)
+        
+        # Refresh state
+        await self.coordinator.async_request_refresh()
+        
+        logger.info(f"Cleaning mode set to: {mode_config['name']}")
 
 
 class SuctionPowerSelect(CoordinatorEntity, SelectEntity):
@@ -266,15 +247,11 @@ class SuctionPowerSelect(CoordinatorEntity, SelectEntity):
 
     _attr_name = "Suction Power"
     _attr_entity_category = EntityCategory.CONFIG
-    
-    # Grace period for availability
-    AVAILABILITY_GRACE_PERIOD = 90
 
     def __init__(self, coordinator):
         """Initialize the select entity."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.tuya_client.device_id}_suction_power"
-        self._last_valid_time = time.time()
         self._last_suction_key = "standard"  # Default
         
     @property
@@ -290,15 +267,7 @@ class SuctionPowerSelect(CoordinatorEntity, SelectEntity):
     @property
     def available(self) -> bool:
         """Return if entity is available."""
-        # Check if DPS 9 or DPS 158 is present
-        if self.coordinator.data is not None:
-            if "9" in self.coordinator.data or "158" in self.coordinator.data:
-                self._last_valid_time = time.time()
-                return True
-        
-        # Use grace period
-        time_since_valid = time.time() - self._last_valid_time
-        return time_since_valid < self.AVAILABILITY_GRACE_PERIOD
+        return super().available and ("9" in self.coordinator.data or "158" in self.coordinator.data)
 
     @property
     def icon(self) -> str:
@@ -358,22 +327,19 @@ class SuctionPowerSelect(CoordinatorEntity, SelectEntity):
         level_config = SUCTION_POWER_LEVELS[selected_level]
         logger.info(f"Setting suction power to: {level_config['name']}")
         
-        try:
-            # Set both DPS 9 and DPS 158 for S1 Pro
-            # Some firmware versions use DPS 9, others use DPS 158
-            await self.coordinator.tuya_client.async_set({
-                "9": level_config["dps9"],
-                "158": level_config["dps158"]
-            })
-            
-            await asyncio.sleep(0.5)
-            
-            # Refresh state
-            await self.coordinator.async_request_refresh()
-            
-            logger.info(f"Suction power set to: {level_config['name']}")
-        except Exception as e:
-            logger.error(f"Failed to set suction power: {e}")
+        # Set both DPS 9 and DPS 158 for S1 Pro
+        # Some firmware versions use DPS 9, others use DPS 158
+        await self.coordinator.async_set_dps({
+            "9": level_config["dps9"],
+            "158": level_config["dps158"]
+        })
+        
+        await asyncio.sleep(0.5)
+        
+        # Refresh state
+        await self.coordinator.async_request_refresh()
+        
+        logger.info(f"Suction power set to: {level_config['name']}")
 
 
 class WaterLevelSelect(CoordinatorEntity, SelectEntity):
@@ -385,15 +351,11 @@ class WaterLevelSelect(CoordinatorEntity, SelectEntity):
 
     _attr_name = "Water Level"
     _attr_entity_category = EntityCategory.CONFIG
-    
-    # Grace period for availability
-    AVAILABILITY_GRACE_PERIOD = 90
 
     def __init__(self, coordinator):
         """Initialize the select entity."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.tuya_client.device_id}_water_level"
-        self._last_valid_time = time.time()
         self._last_level = "middle"
         
     @property
@@ -409,13 +371,7 @@ class WaterLevelSelect(CoordinatorEntity, SelectEntity):
     @property
     def available(self) -> bool:
         """Return if entity is available."""
-        if self.coordinator.data is not None and "10" in self.coordinator.data:
-            self._last_valid_time = time.time()
-            return True
-        
-        # Use grace period
-        time_since_valid = time.time() - self._last_valid_time
-        return time_since_valid < self.AVAILABILITY_GRACE_PERIOD
+        return super().available and "10" in self.coordinator.data
 
     @property
     def icon(self) -> str:
@@ -469,11 +425,8 @@ class WaterLevelSelect(CoordinatorEntity, SelectEntity):
         level_config = WATER_LEVELS[selected_level]
         logger.info(f"Setting water level to: {level_config['name']}")
         
-        try:
-            await self.coordinator.tuya_client.async_set({"10": level_config["dps10"]})
-            await asyncio.sleep(0.5)
-            await self.coordinator.async_request_refresh()
-            
-            logger.info(f"Water level set to: {level_config['name']}")
-        except Exception as e:
-            logger.error(f"Failed to set water level: {e}")
+        await self.coordinator.async_set_dps({"10": level_config["dps10"]})
+        await asyncio.sleep(0.5)
+        await self.coordinator.async_request_refresh()
+        
+        logger.info(f"Water level set to: {level_config['name']}")

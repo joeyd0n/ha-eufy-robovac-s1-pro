@@ -40,7 +40,6 @@ import asyncio
 import base64
 import json
 import logging
-import socket
 import struct
 import time
 
@@ -637,6 +636,11 @@ class TuyaDevice:
 
         self.cipher = TuyaCipher(local_key, self.version)
         self.writer = None
+        self._connect_lock = asyncio.Lock()
+        self._tasks = []  # read and ping loops of the current connection
+        self._state_received = asyncio.Event()
+        self._interrupted = False
+        self.on_reconnect = None  # called after a connection gap, when pushes may have been missed
         self._handlers = {
             Message.GET_COMMAND: [self.async_update_state],
             Message.GRATUITOUS_UPDATE: [self.async_update_state],
@@ -653,12 +657,11 @@ class TuyaDevice:
         self._shutdown = False
 
     def __repr__(self):
-        return "{}({!r}, {!r}, {!r}, {!r})".format(
+        return "{}({!r}, {!r}, {!r})".format(
             self.__class__.__name__,
             self.device_id,
             self.host,
             self.port,
-            self.cipher.key,
         )
 
     def __str__(self):
@@ -679,43 +682,58 @@ class TuyaDevice:
         time_since_last_comm = time.time() - self._last_successful_communication
         return time_since_last_comm < self.AVAILABILITY_GRACE_PERIOD
 
-    async def async_connect(self, callback=None):
-        if self._connected:
-            return
-        if self._shutdown:
-            return
-            
-        sock = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM)
-        sock.settimeout(self.timeout)
-        _LOGGER.debug(f"Connecting to {self}")
-        try:
-            sock.connect((self.host, self.port))
-        except socket.timeout as e:
-            raise ConnectionTimeoutException("Connection timed out") from e
-        except OSError as e:
-            _LOGGER.warning(f"Connection to {self} failed: {e}")
-            raise ConnectionException(f"Connection failed: {e}") from e
-            
-        self.reader, self.writer = await asyncio.open_connection(sock=sock)
-        self._connected = True
-        self._consecutive_ping_failures = 0
-        self._reconnect_delay = self.RECONNECT_DELAY_INITIAL
-        self._last_successful_communication = time.time()
+    async def async_connect(self):
+        async with self._connect_lock:
+            if self._connected:
+                return
+            if self._shutdown:
+                raise ConnectionException(f"{self} has been shut down")
 
-        asyncio.ensure_future(self._async_handle_message())
-        asyncio.ensure_future(self._async_ping())
-        asyncio.ensure_future(self.async_get(callback))
+            _LOGGER.debug(f"Connecting to {self}")
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port), self.timeout
+                )
+            except asyncio.TimeoutError as e:
+                self._interrupted = True
+                raise ConnectionTimeoutException("Connection timed out") from e
+            except OSError as e:
+                self._interrupted = True
+                raise ConnectionException(f"Connection failed: {e}") from e
+
+            if self._shutdown:
+                writer.close()
+                raise ConnectionException(f"{self} has been shut down")
+
+            self.writer = writer
+            self._connected = True
+            self._consecutive_ping_failures = 0
+            self._reconnect_delay = self.RECONNECT_DELAY_INITIAL
+            self._last_successful_communication = time.time()
+            self._tasks = [
+                asyncio.ensure_future(self._async_read_loop(reader)),
+                asyncio.ensure_future(self._async_ping_loop(writer)),
+            ]
+
+        if self._interrupted:
+            self._interrupted = False
+            if self.on_reconnect:
+                self.on_reconnect()
 
     async def async_disconnect(self):
         _LOGGER.debug(f"Disconnected from {self}")
         self._connected = False
+        self._interrupted = True
         self.last_pong = 0
+
+        # Stop this connection's loops, so they can't act on the next one
+        tasks, self._tasks = self._tasks, []
+        for task in tasks:
+            if task is not asyncio.current_task():
+                task.cancel()
         if self.writer is not None:
-            try:
-                self.writer.close()
-            except Exception:
-                pass
-        
+            self.writer.close()
+
         # FIXED: Auto-reconnect after disconnect (unless shutdown)
         if not self._shutdown and not self._reconnecting:
             asyncio.ensure_future(self._async_reconnect())
@@ -739,11 +757,12 @@ class TuyaDevice:
                 
             try:
                 await self.async_connect()
+                await self.async_get()
                 _LOGGER.info(f"Successfully reconnected to {self}")
                 self._reconnect_delay = self.RECONNECT_DELAY_INITIAL
                 break
             except Exception as e:
-                _LOGGER.warning(f"Reconnection to {self} failed: {e}")
+                _LOGGER.debug(f"Reconnection to {self} failed: {e}")
                 # Exponential backoff with max limit
                 self._reconnect_delay = min(
                     self._reconnect_delay * 2,
@@ -763,6 +782,12 @@ class TuyaDevice:
         message = Message(Message.GET_COMMAND, payload, encrypt_for=maybe_self)
         return await message.async_send(self, callback)
 
+    async def async_poll(self):
+        """Request the state and wait until the device sends it."""
+        self._state_received.clear()
+        await self.async_get()
+        await asyncio.wait_for(self._state_received.wait(), self.timeout)
+
     async def async_set(self, dps, callback=None):
         t = int(time.time())
         payload = {"devId": self.device_id, "uid": "", "t": t, "dps": dps}
@@ -772,49 +797,31 @@ class TuyaDevice:
     def set(self, dps):
         _call_async(self.async_set, dps)
 
-    async def _async_ping(self):
-        """Send periodic ping to keep connection alive.
-        
-        FIXED: Allow multiple ping failures before disconnecting.
-        """
-        if self._shutdown:
-            return
-            
-        self.last_ping = time.time()
+    async def _async_ping_loop(self, writer):
+        """Keep one connection alive; drop it after several missed replies."""
         maybe_self = None if self.version < (3, 3) else self
-        message = Message(Message.PING_COMMAND, sequence=0, encrypt_for=maybe_self)
-        
-        try:
-            await self._async_send(message)
-        except Exception as e:
-            _LOGGER.warning(f"Failed to send ping to {self}: {e}")
+        while self._connected and self.writer is writer:
+            sent = time.time()
+            try:
+                await self._async_send(Message(Message.PING_COMMAND, sequence=0, encrypt_for=maybe_self))
+            except ConnectionException as e:
+                _LOGGER.debug(f"Failed to send ping to {self}: {e}")
+                return
+
+            await asyncio.sleep(self.PING_INTERVAL)
+            if self.writer is not writer or not self._connected:
+                return
+
+            if self.last_pong >= sent:
+                continue
             self._consecutive_ping_failures += 1
-        
-        await asyncio.sleep(self.PING_INTERVAL)
-        
-        if not self._connected:
-            return
-            
-        # FIXED: Check if pong was received, allow multiple failures
-        if self.last_pong < self.last_ping:
-            self._consecutive_ping_failures += 1
-            _LOGGER.warning(
+            _LOGGER.debug(
                 f"No pong received from {self} "
                 f"(failure {self._consecutive_ping_failures}/{self.MAX_PING_FAILURES})"
             )
-            
             if self._consecutive_ping_failures >= self.MAX_PING_FAILURES:
-                _LOGGER.error(f"Max ping failures reached for {self}, disconnecting")
+                _LOGGER.warning(f"No reply from {self}, reconnecting")
                 await self.async_disconnect()
-                return
-        else:
-            # Reset failure count on successful pong
-            self._consecutive_ping_failures = 0
-            self._last_successful_communication = time.time()
-        
-        # Schedule next ping
-        if self._connected:
-            asyncio.ensure_future(self._async_ping())
 
     async def _async_pong_received(self, message, device):
         self.last_pong = time.time()
@@ -822,9 +829,9 @@ class TuyaDevice:
         self._last_successful_communication = time.time()
 
     async def async_update_state(self, state_message, _):
-        self._dps.update(state_message.payload["dps"])
+        self._dps.update((state_message.payload or {}).get("dps") or {})
         self._last_successful_communication = time.time()
-        _LOGGER.info(f"Received updated state {self}: {self._dps}")
+        _LOGGER.debug(f"Received updated state {self}: {self._dps}")
 
     @property
     def state(self):
@@ -834,42 +841,38 @@ class TuyaDevice:
     def state_setter(self, new_values):
         asyncio.ensure_future(self.async_set(new_values))
 
-    async def _async_handle_message(self):
-        if self._shutdown:
-            return
-            
-        try:
-            response_data = await asyncio.wait_for(
-                self.reader.readuntil(MAGIC_SUFFIX_BYTES),
-                timeout=self.PING_INTERVAL * 3  # FIXED: Add read timeout
-            )
-        except asyncio.TimeoutError:
-            _LOGGER.warning(f"Read timeout from {self}")
-            asyncio.ensure_future(self.async_disconnect())
-            return
-        except OSError as e:
-            _LOGGER.error(f"Connection to {self} failed: {e}")
-            asyncio.ensure_future(self.async_disconnect())
-            return
-        except asyncio.IncompleteReadError as e:
-            _LOGGER.warning(f"Incomplete read from {self}: {e}")
-            asyncio.ensure_future(self.async_disconnect())
-            return
+    async def _async_read_loop(self, reader):
+        """Read messages from one connection until it closes."""
+        while True:
+            try:
+                response_data = await asyncio.wait_for(
+                    reader.readuntil(MAGIC_SUFFIX_BYTES),
+                    timeout=self.PING_INTERVAL * 3,  # FIXED: Add read timeout
+                )
+            except asyncio.TimeoutError:
+                _LOGGER.warning(f"Read timeout from {self}")
+                break
+            except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as e:
+                _LOGGER.warning(f"Connection to {self} lost: {e}")
+                break
 
-        try:
-            message = Message.from_bytes(response_data, self.cipher)
-        except InvalidMessage as e:
-            _LOGGER.error(f"Invalid message from {self}: {e}")
-        except MessageDecodeFailed as e:
-            _LOGGER.error(f"Failed to decrypt message from {self}")
-        else:
+            try:
+                message = Message.from_bytes(response_data, self.cipher)
+            except InvalidMessage as e:
+                _LOGGER.error(f"Invalid message from {self}: {e}")
+                continue
+            except MessageDecodeFailed:
+                _LOGGER.error(f"Failed to decrypt message from {self}")
+                continue
+
             _LOGGER.debug(f"Received message from {self}: {message}")
             self._last_successful_communication = time.time()
-            for c in self._handlers.get(message.command, []):
+            for c in list(self._handlers.get(message.command, [])):
                 asyncio.ensure_future(c(message, self))
+            if message.command in (Message.GET_COMMAND, Message.GRATUITOUS_UPDATE):
+                self._state_received.set()
 
-        if self._connected:
-            asyncio.ensure_future(self._async_handle_message())
+        await self.async_disconnect()
 
     async def _async_send(self, message, retries=4):
         await self.async_connect()
@@ -877,10 +880,9 @@ class TuyaDevice:
         try:
             self.writer.write(message.bytes())
             await self.writer.drain()  # FIXED: Ensure data is actually sent
-        except (socket.timeout, OSError) as e:
+        except OSError as e:
+            _LOGGER.debug(f"Send failed to {self}, {retries} retries left: {e}")
+            await self.async_disconnect()
             if retries == 0:
                 raise ConnectionException(f"Failed to send data to {self}") from e
-            _LOGGER.warning(f"Send failed to {self}, retrying ({retries} left): {e}")
-            self._connected = False
-            await self.async_connect()
             await self._async_send(message, retries=retries - 1)

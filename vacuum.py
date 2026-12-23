@@ -519,17 +519,6 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
         return self.coordinator.tuya_client.device_id
 
     @property
-    def available(self) -> bool:
-        """Return if entity is available.
-        
-        FIXED: Use the Tuya device's availability check which includes grace period.
-        """
-        if hasattr(self.coordinator.tuya_client, 'is_available'):
-            return self.coordinator.tuya_client.is_available
-        # Fallback for older tuya.py
-        return self.coordinator.data is not None
-
-    @property
     def activity(self) -> VacuumActivity | None:
         """Return the current activity of the vacuum.
         
@@ -786,18 +775,18 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
             self._mark_command_sent(command)
             
             # Send command to DPS 152
-            await self.coordinator.tuya_client.async_set({"152": command})
+            await self.coordinator.async_set_dps({"152": command})
             
             # Wait for response
             await asyncio.sleep(0.5)
             
             # Also set appropriate mode for consistency
             if command == S1_PRO_COMMANDS["start"]:
-                await self.coordinator.tuya_client.async_set({"5": "smart"})
+                await self.coordinator.async_set_dps({"5": "smart"})
             elif command == S1_PRO_COMMANDS["pause"]:
-                await self.coordinator.tuya_client.async_set({"5": "pause"})
+                await self.coordinator.async_set_dps({"5": "pause"})
             elif command == S1_PRO_COMMANDS["return"]:
-                await self.coordinator.tuya_client.async_set({"5": "charge"})
+                await self.coordinator.async_set_dps({"5": "charge"})
             
             # Wait and refresh state
             await asyncio.sleep(1.0)
@@ -821,15 +810,15 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
             self._mark_command_sent(S1_PRO_COMMANDS["start"])
             
             # Send start command (AA==)
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["start"]})
+            await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["start"]})
             await asyncio.sleep(0.5)
             
             # Set mode to smart cleaning
-            await self.coordinator.tuya_client.async_set({"5": "smart"})
+            await self.coordinator.async_set_dps({"5": "smart"})
             await asyncio.sleep(1.0)
             
             # Send cleaning command to confirm (AggO)
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["cleaning"]})
+            await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["cleaning"]})
             await asyncio.sleep(0.5)
             
             # Refresh state
@@ -868,15 +857,18 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
         
         # Determine if we're in a paused state using multiple indicators
         is_paused_by_dps153 = False
+        is_docking = False
         if current_dps153:
             detected_state, _ = decode_dps153_to_state(current_dps153)
             is_paused_by_dps153 = (detected_state == RobovacState.PAUSED)
+            is_docking = detected_state in (RobovacState.DOCKED, RobovacState.RETURNING)
         
         is_paused_by_dps5 = isinstance(current_dps5, str) and current_dps5.lower() == "pause"
         is_paused_by_dps152 = current_dps152 in [S1_PRO_COMMANDS["pause"], "AggN"]
         
-        # Check if we should resume from pause
-        should_resume = (
+        # Check if we should resume from pause. DPS 5/152 keep the last command,
+        # so an old pause must not turn a start from the dock into a resume.
+        should_resume = not is_docking and (
             activity == VacuumActivity.PAUSED or 
             self._was_paused or 
             is_paused_by_dps153 or
@@ -897,11 +889,11 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
             try:
                 # Send cleaning command to resume
                 self._mark_command_sent(S1_PRO_COMMANDS["cleaning"])
-                await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["cleaning"]})
+                await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["cleaning"]})
                 await asyncio.sleep(0.3)
                 
                 # Also update DPS 5 to indicate active cleaning
-                await self.coordinator.tuya_client.async_set({"5": "smart"})
+                await self.coordinator.async_set_dps({"5": "smart"})
                 await asyncio.sleep(0.5)
                 
                 # Clear pause flag
@@ -938,11 +930,11 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
             self._mark_command_sent(S1_PRO_COMMANDS["pause"])
             
             # Send pause command to DPS 152
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["pause"]})
+            await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["pause"]})
             await asyncio.sleep(0.3)
             
             # Also update DPS 5 to pause mode
-            await self.coordinator.tuya_client.async_set({"5": "pause"})
+            await self.coordinator.async_set_dps({"5": "pause"})
             await asyncio.sleep(0.5)
             
             # Refresh state
@@ -972,11 +964,11 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
             self._mark_command_sent(S1_PRO_COMMANDS["return"])
             
             # Send return command (AggG)
-            await self.coordinator.tuya_client.async_set({"152": S1_PRO_COMMANDS["return"]})
+            await self.coordinator.async_set_dps({"152": S1_PRO_COMMANDS["return"]})
             await asyncio.sleep(0.3)
             
             # Set mode to charge
-            await self.coordinator.tuya_client.async_set({"5": "charge"})
+            await self.coordinator.async_set_dps({"5": "charge"})
             await asyncio.sleep(0.5)
             
             # Refresh state
@@ -1002,7 +994,7 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
 
     async def async_clean_segments(self, segment_ids: list[str], **kwargs: Any) -> None:
         """Clean the rooms behind the areas picked in Home Assistant."""
-        await self._map.async_clean_rooms(segment_ids)
+        await self._map.async_clean_rooms([int(segment_id) for segment_id in segment_ids])
 
     async def async_clean_spot(self, **kwargs: Any) -> None:
         """Perform a spot clean-up - Not supported on S1 Pro."""
@@ -1030,7 +1022,7 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
             dps9_value, dps158_value = HA_TO_EUFY_FAN_SPEED_MAP[fan_speed]
             
             # Set both DPS values for S1 Pro (for compatibility with different firmware)
-            await self.coordinator.tuya_client.async_set({
+            await self.coordinator.async_set_dps({
                 "9": dps9_value,
                 "158": dps158_value
             })

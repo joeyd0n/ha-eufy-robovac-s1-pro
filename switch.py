@@ -1,6 +1,6 @@
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -16,17 +16,23 @@ async def async_setup_entry(
 ) -> None:
     discovered_devices = hass.data[DOMAIN][config_entry.entry_id][CONF_DISCOVERED_DEVICES]
 
-    devices = []
+    for props in discovered_devices.values():
+        _add_when_reported(config_entry, props[CONF_COORDINATOR], async_add_devices)
 
-    for device_id, props in discovered_devices.items():
-        coordinator = props[CONF_COORDINATOR]
-        
-        # Only add auto-return switch if the DPS is available
-        if coordinator.data and RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156 in coordinator.data:
-            devices.append(AutoReturnCleaningSwitch(coordinator=coordinator))
 
-    if devices:
-        return async_add_devices(devices)
+def _add_when_reported(config_entry: ConfigEntry, coordinator, async_add_devices: AddEntitiesCallback) -> None:
+    """Add the switch once the vacuum reports its value, which can be after startup."""
+    added = False
+
+    @callback
+    def check() -> None:
+        nonlocal added
+        if not added and RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156 in (coordinator.data or {}):
+            added = True
+            async_add_devices([AutoReturnCleaningSwitch(coordinator=coordinator)])
+
+    config_entry.async_on_unload(coordinator.async_add_listener(check))
+    check()
 
 
 class AutoReturnCleaningSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):
@@ -38,7 +44,7 @@ class AutoReturnCleaningSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEn
     @property
     def available(self) -> bool:
         """Return if entity is available."""
-        return self.coordinator.data is not None and RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156 in self.coordinator.data
+        return super().available and RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156 in self.coordinator.data
 
     @property
     def is_on(self) -> bool | None:
@@ -56,7 +62,7 @@ class AutoReturnCleaningSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEn
         return None
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self.coordinator.tuya_client.async_set({RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156: True})
+        await self.coordinator.async_set_dps({RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156: True})
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self.coordinator.tuya_client.async_set({RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156: False})
+        await self.coordinator.async_set_dps({RobovacDPs.ROBOVAC_AUTO_RETURN_CLEAN_DPS_ID_156: False})

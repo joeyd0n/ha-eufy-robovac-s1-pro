@@ -120,7 +120,7 @@ class RobotMap:
         return {room["id"]: name for room, name in zip(rooms, names)}
 
     async def async_clean_rooms(self, rooms: list[int | str]) -> None:
-        """Clean the rooms, given by id or name, in order."""
+        """Clean the rooms in order. An int is a room id; text is a name, or else an id."""
         known = self.rooms
         if not known or not self.map_id:
             raise HomeAssistantError("The vacuum has not sent its room list yet")
@@ -129,7 +129,7 @@ class RobotMap:
         room_ids = []
         for room in rooms:
             text = str(room).strip()
-            room_id = ids_by_name.get(text.casefold())
+            room_id = room if isinstance(room, int) and room in known else ids_by_name.get(text.casefold())
             if room_id is None and text.isdecimal() and int(text) in known:
                 room_id = int(text)
             if room_id is None:
@@ -140,7 +140,7 @@ class RobotMap:
             raise HomeAssistantError("No rooms given")
 
         _LOGGER.debug("Cleaning rooms %s on map %s", room_ids, self.map_id)
-        await self.coordinator.tuya_client.async_set(
+        await self.coordinator.async_set_dps(
             {"152": build_room_clean_command(room_ids, self.map_id)}
         )
 

@@ -8,10 +8,8 @@ from homeassistant.helpers.icon import icon_for_battery_level
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 import base64
 import logging
-import time
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN
-from .coordinators import EufyTuyaDataUpdateCoordinator
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
 # vacuum.pyから状態判定関数と説明文をインポート
 from .vacuum import (
@@ -106,61 +104,6 @@ async def async_setup_entry(
         return async_add_devices(devices)
 
 
-class BaseDPSensorEntity(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SensorEntity):
-    
-    # FIXED: Add grace period for availability (in seconds)
-    AVAILABILITY_GRACE_PERIOD = 90
-    
-    def __init__(
-        self,
-        *args,
-        name: str,
-        icon: str | None,
-        dps_id: str,
-        coordinator: EufyTuyaDataUpdateCoordinator,
-        **kwargs,
-    ):
-        self._attr_name = name
-        self._attr_icon = icon
-        self.dps_id = dps_id
-        self._last_valid_time = time.time()
-        super().__init__(*args, coordinator=coordinator, **kwargs)
-
-    @property
-    def available(self) -> bool:
-        """Return if entity is available.
-        
-        FIXED: Added grace period to prevent rapid unavailable flapping.
-        """
-        # Check if data exists and contains our DPS
-        if self.coordinator.data is not None and self.dps_id in self.coordinator.data:
-            self._last_valid_time = time.time()
-            return True
-        
-        # FIXED: Use grace period before marking unavailable
-        time_since_valid = time.time() - self._last_valid_time
-        if time_since_valid < self.AVAILABILITY_GRACE_PERIOD:
-            return True
-        
-        # Check coordinator's data freshness if available
-        if hasattr(self.coordinator, 'is_data_fresh') and self.coordinator.is_data_fresh:
-            return True
-            
-        return False
-
-    @property
-    def native_value(self):
-        if self.coordinator.data:
-            value = self.coordinator.data.get(self.dps_id)
-            if converter := getattr(self, "parse_value", None):
-                try:
-                    return converter(value)
-                except Exception:
-                    return value
-            return value
-        return None
-
-
 class BatteryPercentageSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.BATTERY
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -168,30 +111,14 @@ class BatteryPercentageSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEnt
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_name = "Battery"
     
-    # FIXED: Add grace period
-    AVAILABILITY_GRACE_PERIOD = 90
-    
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._last_valid_time = time.time()
         self._last_battery_value = None
 
     @property
     def available(self) -> bool:
-        """Return if entity is available.
-        
-        FIXED: Added grace period to prevent rapid unavailable flapping.
-        """
-        if self.coordinator.data is not None and ("8" in self.coordinator.data or "163" in self.coordinator.data):
-            self._last_valid_time = time.time()
-            return True
-        
-        # FIXED: Use grace period
-        time_since_valid = time.time() - self._last_valid_time
-        if time_since_valid < self.AVAILABILITY_GRACE_PERIOD:
-            return True
-            
-        return False
+        """Return if entity is available."""
+        return super().available and ("8" in self.coordinator.data or "163" in self.coordinator.data)
 
     @property
     def icon(self) -> str:
@@ -250,32 +177,16 @@ class RunningStatusSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity,
     _attr_name = "Running Status"
     _attr_icon = "mdi:robot-vacuum"
     
-    # FIXED: Add grace period
-    AVAILABILITY_GRACE_PERIOD = 90
-    
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._last_valid_time = time.time()
         self._last_status = "Unknown"
         self._last_icon = "mdi:robot-vacuum"
     
     @property
     def available(self) -> bool:
-        """Return if entity is available.
-        
-        FIXED: Added grace period to prevent rapid unavailable flapping.
-        """
-        if self.coordinator.data is not None and ("153" in self.coordinator.data or "2" in self.coordinator.data):
-            self._last_valid_time = time.time()
-            return True
-        
-        # FIXED: Use grace period
-        time_since_valid = time.time() - self._last_valid_time
-        if time_since_valid < self.AVAILABILITY_GRACE_PERIOD:
-            return True
-            
-        return False
-    
+        """Return if entity is available."""
+        return super().available and ("153" in self.coordinator.data or "2" in self.coordinator.data)
+
     @property
     def native_value(self) -> str:
         """Return the detailed running status based on DPS 153."""
@@ -403,31 +314,15 @@ class TotalCleaningCountSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEn
     _attr_icon = "mdi:counter"
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     
-    # FIXED: Add grace period
-    AVAILABILITY_GRACE_PERIOD = 90
-    
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._last_valid_count = None  # 前回の有効な値を保持
-        self._last_valid_time = time.time()
     
     @property
     def available(self) -> bool:
-        """Return if entity is available.
-        
-        FIXED: Added grace period to prevent rapid unavailable flapping.
-        """
-        if self.coordinator.data is not None and "167" in self.coordinator.data:
-            self._last_valid_time = time.time()
-            return True
-        
-        # FIXED: Use grace period
-        time_since_valid = time.time() - self._last_valid_time
-        if time_since_valid < self.AVAILABILITY_GRACE_PERIOD:
-            return True
-            
-        return False
-    
+        """Return if entity is available."""
+        return super().available and "167" in self.coordinator.data
+
     @property
     def native_value(self) -> int | None:
         """Return the total cleaning count.
@@ -470,31 +365,15 @@ class TotalCleaningAreaSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEnt
     _attr_native_unit_of_measurement = "m²"
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     
-    # FIXED: Add grace period
-    AVAILABILITY_GRACE_PERIOD = 90
-    
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._last_valid_area = None  # 前回の有効な値を保持
-        self._last_valid_time = time.time()
     
     @property
     def available(self) -> bool:
-        """Return if entity is available.
-        
-        FIXED: Added grace period to prevent rapid unavailable flapping.
-        """
-        if self.coordinator.data is not None and "167" in self.coordinator.data:
-            self._last_valid_time = time.time()
-            return True
-        
-        # FIXED: Use grace period
-        time_since_valid = time.time() - self._last_valid_time
-        if time_since_valid < self.AVAILABILITY_GRACE_PERIOD:
-            return True
-            
-        return False
-    
+        """Return if entity is available."""
+        return super().available and "167" in self.coordinator.data
+
     @property
     def native_value(self) -> int | None:
         """Return the total cleaning area in square meters.

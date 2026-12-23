@@ -64,4 +64,4 @@ class VolumeNumberInput(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, N
 
     async def async_set_native_value(self, value: float) -> None:
         value = round(value)
-        await self.coordinator.tuya_client.async_set({RobovacDPs.ROBOVAC_LOUDNESS_DPS_ID_111: value})
+        await self.coordinator.async_set_dps({RobovacDPs.ROBOVAC_LOUDNESS_DPS_ID_111: value})
