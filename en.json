@@ -1,0 +1,48 @@
+{
+  "title": "Eufy RoboVac S1 Pro",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Eufy RoboVac S1 Pro Setup",
+        "description": "Enter your Eufy account credentials to connect your S1 Pro vacuum.",
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
+      },
+      "manual_config": {
+        "title": "Device Configuration",
+        "description": "Found the following devices:\n{devices}\n\nWould you like to manually configure IP addresses for cross-VLAN access?",
+        "data": {
+          "add_manual_devices": "Configure manual IP addresses (for cross-VLAN setups)"
+        }
+      },
+      "device_list": {
+        "title": "Manual IP Configuration",
+        "description": "Enter IP addresses for your devices (leave blank to skip a device):\n{devices}",
+        "data_description": {
+          "device_ip": "IP address for {device_name}"
+        }
+      }
+    },
+    "error": {
+      "username": "Username or password is incorrect",
+      "password": "Username or password is incorrect",
+      "cannot_connect": "Failed to connect to device",
+      "unknown": "An unknown error occurred"
+    },
+    "abort": {
+      "already_configured": "Device is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Eufy RoboVac S1 Pro Options",
+        "data": {
+          "scan_interval": "Update interval (seconds)"
+        }
+      }
+    }
+  }
+}

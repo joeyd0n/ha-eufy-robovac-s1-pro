@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__/
+*.pyc
+
+# Home Assistant logs contain device IDs and local IP addresses
+*.log
