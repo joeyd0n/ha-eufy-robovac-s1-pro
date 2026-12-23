@@ -1,11 +1,10 @@
 {
     "domain": "eufy_robovac_s1_pro",
     "name": "Eufy RoboVac S1 Pro",
-    "documentation": "https://github.com/dracoqcca/ha-eufy-robovac-s1-pro-vlan",
-    "issue_tracker": "https://github.com/dracoqcca/ha-eufy-robovac-s1-pro-vlan/issues",
+    "documentation": "https://github.com/joeyd0n/ha-eufy-robovac-s1-pro",
+    "issue_tracker": "https://github.com/joeyd0n/ha-eufy-robovac-s1-pro/issues",
     "codeowners": [
-        "@dracoqcca",
-        "@tkoba1974"
+        "@joeyd0n"
     ],
     "requirements": [
         "requests>=2.31.0",
