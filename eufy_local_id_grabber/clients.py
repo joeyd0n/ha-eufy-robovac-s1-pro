@@ -335,3 +335,32 @@ class TuyaAPISession:
             version="1.0",
             query_params={"gid": home_id},
         )
+
+    def get_rtc_config(self, device_id: str) -> dict:
+        """Fetch the credentials for one local map session.
+
+        Every call reserves a session on the vacuum for hours unless it is used,
+        so only call this right before opening one.
+        """
+        action = "m.ipc.v4.rtc.config.get"
+        data = {"devId": device_id}
+        try:
+            result = self._request(action=action, data=data)
+        except Exception as e:
+            if "SESSION" not in str(e).upper():
+                raise
+            # The login from startup has expired
+            self.session_id = None
+            self.default_query_params.pop("sid", None)
+            result = self._request(action=action, data=data)
+
+        p2p = result.get("p2pConfig") or {}
+        return {
+            "device_password": result.get("password", ""),
+            "ice_config": {
+                "token": p2p.get("ices", []),
+                "tcp_token": p2p.get("tcpRelay", {}),
+                "log": p2p.get("log", {}),
+            },
+            "session": p2p.get("session") or {},
+        }

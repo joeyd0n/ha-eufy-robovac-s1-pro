@@ -1,6 +1,6 @@
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -8,7 +8,7 @@ import asyncio
 import logging
 import time
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN, MAINTENANCE_ITEMS, RobovacDPs
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, DOMAIN, MAINTENANCE_ITEMS, RobovacDPs
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
 
@@ -55,8 +55,25 @@ async def async_setup_entry(
                         )
                     )
 
+        _add_room_buttons(config_entry, props[CONF_MAP], async_add_devices)
+
     if devices:
         return async_add_devices(devices)
+
+
+def _add_room_buttons(config_entry: ConfigEntry, robot_map, async_add_devices: AddEntitiesCallback) -> None:
+    """Add a button for each room as the vacuum reports them."""
+    added = set()
+
+    @callback
+    def add_new_rooms() -> None:
+        new = {(robot_map.map_id, room_id) for room_id in robot_map.rooms} - added
+        if new:
+            added.update(new)
+            async_add_devices(CleanRoomButton(robot_map, *key) for key in sorted(new))
+
+    config_entry.async_on_unload(robot_map.async_add_listener(add_new_rooms))
+    add_new_rooms()
 
 
 class VacuumControlButton(CoordinatorEntity, ButtonEntity):
@@ -215,6 +232,38 @@ class ReturnToDockButton(VacuumControlButton):
             logger.info("Return to dock command sent successfully")
         except Exception as e:
             logger.error(f"Failed to return to dock: {e}")
+
+
+class CleanRoomButton(VacuumControlButton):
+    """Button to clean one room."""
+
+    _attr_icon = "mdi:broom"
+
+    def __init__(self, robot_map, map_id: int, room_id: int) -> None:
+        super().__init__(coordinator=robot_map.coordinator)
+        self._map = robot_map
+        self._map_id = map_id
+        self._room_id = room_id
+        self._attr_name = f"Clean {robot_map.rooms[room_id]}"
+        self._attr_unique_id = f"{robot_map.coordinator.tuya_client.device_id}_clean_room_{map_id}_{room_id}"
+
+    @property
+    def available(self) -> bool:
+        """Only while this room is on the map in use."""
+        return super().available and self._map.map_id == self._map_id and self._room_id in self._map.rooms
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._map.async_add_listener(self._on_map_update))
+
+    @callback
+    def _on_map_update(self) -> None:
+        if self.available:
+            self._attr_name = f"Clean {self._map.rooms[self._room_id]}"
+        self.async_write_ha_state()
+
+    async def async_press(self) -> None:
+        await self._map.async_clean_rooms([self._room_id])
 
 
 class MaintenanceResetButton(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, ButtonEntity):

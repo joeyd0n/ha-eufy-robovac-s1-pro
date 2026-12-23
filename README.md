@@ -1,13 +1,14 @@
 # Eufy RoboVac S1 Pro for Home Assistant
 
-A custom integration for the Eufy RoboVac S1 Pro (T2080). It signs in to your Eufy account at startup to get the device key and starting values, then talks to the vacuum over your local network. You can set the vacuum's IP address by hand, so it also works across VLANs.
+A custom integration for the Eufy RoboVac S1 Pro (T2080). It signs in to your Eufy account at startup to get the device key and starting values, then controls the vacuum over your local network. The live map also needs the Tuya cloud to open each connection. You can set the vacuum's IP address by hand, so it also works across VLANs.
 
 ## Entities
 
 - Vacuum: start, pause, return to dock, fan speed
+- Camera: live floor map with rooms, the vacuum's position and its cleaning path
 - Sensors: battery, running status, total cleaning count, total cleaning area
 - Selects: cleaning mode, suction power, water level
-- Buttons: start, pause, resume, return to dock
+- Buttons: start, pause, resume, return to dock, and one per room
 - Switch: auto-return cleaning
 
 ## Install
@@ -20,6 +21,33 @@ Requires Home Assistant 2025.1 or later.
 
 Then go to Settings > Devices & services > Add integration and choose Eufy RoboVac S1 Pro.
 
+## Map and room cleaning
+
+The map code has been tested on the S1 Pro by the eufy-clean project, but not yet as part of this integration.
+
+The rooms and their names come from the Eufy app, so save a map there first. The map camera and room buttons appear once the vacuum has sent its map. It refreshes about every 15 minutes while docked and every few seconds while cleaning.
+
+To clean several rooms in order, use their names or ids. The ids are in the map camera's `rooms` attribute.
+
+```yaml
+action: vacuum.send_command
+target:
+  entity_id: vacuum.eufy_robovac_s1_pro
+data:
+  command: room_clean
+  params:
+    rooms: [Kitchen, Hallway]
+```
+
+On Home Assistant 2026.3 or later you can also link rooms to Home Assistant areas and use its own area cleaning.
+
+Good to know:
+
+- Room cleaning and the map stay on your local network, but each new map connection first gets its credentials from the Tuya cloud.
+- Home Assistant must be able to reach the vacuum on TCP port 6668, and exchange UDP traffic with it on varying ports. Across VLANs, the firewall has to allow both.
+- If the vacuum refuses a map connection, the integration waits 30 minutes before trying again, because quick retries make it refuse for longer.
+- Do not run another integration that opens the same map connection, such as eufy-clean, for the same vacuum.
+
 ## If a sensor shows unknown
 
 The vacuum only sends its running status, cleaning mode and totals when they change. The integration fills them in at startup from the Tuya device list, then from the last saved values. With debug logging on, look for `Starting values for push-only DPS` to see which were found. Running one cleaning cycle should fill in any that are missing.
@@ -28,4 +56,4 @@ Logs contain your device ID and local IP addresses. Remove them before posting a
 
 ## Credits
 
-Based on [dracoqcca/ha-eufy-robovac-s1-pro-vlan](https://github.com/dracoqcca/ha-eufy-robovac-s1-pro-vlan), [tkoba1974/ha-eufy-robovac-s1-pro](https://github.com/tkoba1974/ha-eufy-robovac-s1-pro) and [Rjevski/ha-eufy-robovac-g10-hybrid](https://github.com/Rjevski/ha-eufy-robovac-g10-hybrid). Released under the [MIT License](LICENSE). Not affiliated with Anker or Eufy.
+Based on [dracoqcca/ha-eufy-robovac-s1-pro-vlan](https://github.com/dracoqcca/ha-eufy-robovac-s1-pro-vlan), [tkoba1974/ha-eufy-robovac-s1-pro](https://github.com/tkoba1974/ha-eufy-robovac-s1-pro) and [Rjevski/ha-eufy-robovac-g10-hybrid](https://github.com/Rjevski/ha-eufy-robovac-g10-hybrid). The map code in [eufy_clean](eufy_clean/README.md) comes from [jeppesens/eufy-clean](https://github.com/jeppesens/eufy-clean) and has [its own license](eufy_clean/LICENSE.md). Everything else is released under the [MIT License](LICENSE). Not affiliated with Anker or Eufy.

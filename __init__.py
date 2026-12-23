@@ -10,10 +10,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MANUAL_DEVICES, DOMAIN, PLATFORMS
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MANUAL_DEVICES, CONF_MAP, DOMAIN, PLATFORMS
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .discovery import discover
 from .eufy_local_id_grabber.clients import EufyHomeSession, TuyaAPISession
+from .robot_map import RobotMap
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     logger.error("Failed to setup platform %s: %s", platform, e)
                     # Continue with other platforms even if one fails
 
+        for props in hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES].values():
+            await props[CONF_MAP].async_start(entry)
+
         return True
 
 
@@ -125,7 +129,8 @@ async def _setup_manual_devices(hass: HomeAssistant, entry: ConfigEntry, tuya_se
                     # Still add the device, it might come online later
 
                 hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES][hass_entity_id] = {
-                    CONF_COORDINATOR: coordinator
+                    CONF_COORDINATOR: coordinator,
+                    CONF_MAP: RobotMap(hass, coordinator, tuya_session, device_ip, local_key),
                 }
             else:
                 logger.debug("Device %s not configured for manual setup, skipping", device_id)
@@ -185,7 +190,8 @@ async def _setup_discovered_devices(hass: HomeAssistant, entry: ConfigEntry, tuy
                     # Still add the device, it might come online later
 
                 hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES][hass_entity_id] = {
-                    CONF_COORDINATOR: coordinator
+                    CONF_COORDINATOR: coordinator,
+                    CONF_MAP: RobotMap(hass, coordinator, tuya_session, device_ip, local_key),
                 }
             else:
                 logger.warning(

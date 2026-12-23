@@ -12,11 +12,17 @@ from homeassistant.components.vacuum import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN
+try:
+    from homeassistant.components.vacuum import Segment  # Home Assistant 2026.3+
+except ImportError:
+    Segment = None
+
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, DOMAIN
 
 logger = logging.getLogger(__name__)
 
@@ -449,7 +455,7 @@ async def async_setup_entry(
     logger.debug("Got discovered devices: %s", discovered_devices)
 
     return async_add_devices(
-        [RobovacVacuum(coordinator=props[CONF_COORDINATOR]) for device_id, props in discovered_devices.items()]
+        [RobovacVacuum(props[CONF_COORDINATOR], props[CONF_MAP]) for device_id, props in discovered_devices.items()]
     )
 
 
@@ -462,10 +468,14 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
         | VacuumEntityFeature.START
         | VacuumEntityFeature.STATE
         | VacuumEntityFeature.FAN_SPEED
+        | VacuumEntityFeature.SEND_COMMAND
     )
+    if Segment is not None:
+        _attr_supported_features |= VacuumEntityFeature.CLEAN_AREA
 
-    def __init__(self, coordinator):
+    def __init__(self, coordinator, robot_map):
         super().__init__(coordinator)
+        self._map = robot_map
         self._last_command = None
         self._last_command_time = 0
         self._was_paused = False  # 一時停止状態を記憶
@@ -976,6 +986,23 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
         except Exception as e:
             logger.error(f"Failed to return to base: {e}")
             raise
+
+    async def async_send_command(self, command: str, params: dict | list | None = None, **kwargs: Any) -> None:
+        """Support `room_clean` with params `{rooms: [names or ids]}`."""
+        if command != "room_clean":
+            raise ServiceValidationError(f"Unsupported command '{command}'. Use room_clean.")
+        rooms = params.get("rooms") if isinstance(params, dict) else None
+        if not isinstance(rooms, list):
+            raise ServiceValidationError("room_clean needs params with a list of rooms")
+        await self._map.async_clean_rooms(rooms)
+
+    async def async_get_segments(self) -> list:
+        """Return the rooms for Home Assistant's own area cleaning."""
+        return [Segment(id=str(room_id), name=name) for room_id, name in self._map.rooms.items()]
+
+    async def async_clean_segments(self, segment_ids: list[str], **kwargs: Any) -> None:
+        """Clean the rooms behind the areas picked in Home Assistant."""
+        await self._map.async_clean_rooms(segment_ids)
 
     async def async_clean_spot(self, **kwargs: Any) -> None:
         """Perform a spot clean-up - Not supported on S1 Pro."""

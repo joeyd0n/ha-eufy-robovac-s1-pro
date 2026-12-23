@@ -12,6 +12,7 @@ try:
     # Use Platform enum for better compatibility
     PLATFORMS = [
         Platform.VACUUM,
+        Platform.CAMERA,
         Platform.BUTTON,
         Platform.SENSOR,
         Platform.SWITCH,
@@ -20,7 +21,7 @@ try:
     ]
 except ImportError:
     # Fallback if Platform enum is not available
-    PLATFORMS = ["vacuum", "button", "sensor", "switch", "number", "select"]
+    PLATFORMS = ["vacuum", "camera", "button", "sensor", "switch", "number", "select"]
 
 DOMAIN = "eufy_robovac_s1_pro"
 
@@ -30,6 +31,7 @@ CONF_LOCAL_TUYA_CLIENT = "TUYA_CLIENT"
 
 CONF_DISCOVERED_DEVICES = "DISCOVERED_DEVICES"
 CONF_COORDINATOR = "COORDINATOR"
+CONF_MAP = "MAP"
 CONF_MANUAL_DEVICES = "MANUAL_DEVICES"
 CONF_DEVICE_IP = "DEVICE_IP"
 
