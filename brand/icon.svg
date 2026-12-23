@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EEF3F6"/><stop offset="1" stop-color="#BCCAD4"/></linearGradient>
+<linearGradient id="body" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1B1D20"/><stop offset=".22" stop-color="#4A4E54"/><stop offset=".6" stop-color="#33363B"/><stop offset="1" stop-color="#17191B"/></linearGradient>
+<linearGradient id="tank" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#08090A"/><stop offset=".22" stop-color="#2C3035"/><stop offset=".5" stop-color="#121416"/><stop offset="1" stop-color="#050506"/></linearGradient>
+<linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5D7F95"/><stop offset="1" stop-color="#2F4757"/></linearGradient>
+<linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33373C"/><stop offset="1" stop-color="#5A6068"/></linearGradient>
+<linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26292D"/><stop offset="1" stop-color="#0B0C0D"/></linearGradient>
+</defs>
+<rect width="512" height="512" rx="112" fill="url(#bg)"/>
+<ellipse cx="256" cy="452" rx="196" ry="16" fill="#5E707D" opacity=".45"/>
+<path d="M178 112a56 56 0 0 1 56-56h44a56 56 0 0 1 56 56v240H178z" fill="url(#body)"/>
+<path d="M178 112a56 56 0 0 1 56-56h44a56 56 0 0 1 56 56v80H178z" fill="url(#tank)"/>
+<path d="M194 138H318V178H194z" fill="url(#water)"/>
+<rect x="222" y="66" width="68" height="8" rx="4" fill="#5A6068"/>
+<rect x="216" y="188" width="80" height="9" rx="4.500" fill="#E8FBFF"/>
+<path d="M66 352q0-14 14-14h26v104H80q-14 0-14-14z" fill="#24272B"/>
+<path d="M446 352q0-14-14-14h-26v104h26q14 0 14-14z" fill="#24272B"/>
+<path d="M132 304Q138 290 156 290H356Q374 290 380 304L420 366H92z" fill="url(#top)"/>
+<ellipse cx="256" cy="330" rx="40" ry="11" fill="none" stroke="#AEB8C0" stroke-width="5"/>
+<path d="M88 374q0-12 12-12H412q12 0 12 12v44q0 30-30 30H118q-30 0-30-30z" fill="url(#front)"/>
+<path d="M96 371H416" stroke="#7C868F" stroke-width="4" stroke-linecap="round"/>
+<rect x="196" y="386" width="120" height="40" rx="12" fill="#050607" stroke="#4A5157" stroke-width="3"/>
+<rect x="222" y="396" width="68" height="20" rx="6" fill="#35B8E8"/>
+</svg>
