@@ -1,11 +1,28 @@
 import logging
 import time
 
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .const import DOMAIN
 from .tuya import Message, TuyaDevice
+from .vacuum import RobovacState, decode_dps153_to_state
 
 logger = logging.getLogger(__name__)
+
+# The S1 Pro leaves these out of its reply to a local poll and only pushes them
+# when they change: 153 = running status, 154 = cleaning mode, 167 = statistics.
+# Without a starting value their entities stay unknown until the next push.
+# Command echoes (5, 152) are left out on purpose: a stale "pause" would make
+# Start resume instead of starting a new clean.
+PUSH_ONLY_DPS = ("153", "154", "167")
+STORAGE_VERSION = 1
+SAVE_DELAY = 10  # seconds
+
+
+def _push_only(dps: dict | None) -> dict:
+    """Return the non-empty push-only values in dps."""
+    return {key: dps[key] for key in PUSH_ONLY_DPS if dps and dps.get(key)}
 
 
 class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
@@ -27,6 +44,8 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
         self._last_successful_update = time.time()
         self._cached_data = {}  # Preserve data during brief disconnections
 
+        self._store = Store(self.hass, STORAGE_VERSION, f"{DOMAIN}.{device_id}")
+
         extra_handler_list = [self.handle_tuya_message]
 
         for message_type in [Message.GET_COMMAND, Message.GRATUITOUS_UPDATE]:
@@ -34,6 +53,26 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
                 self.tuya_client._handlers[message_type] = extra_handler_list
             else:
                 self.tuya_client._handlers[message_type] += extra_handler_list
+
+    async def async_seed_dps(self, cloud_dps: dict | None) -> None:
+        """Give push-only DPS a starting value. Call before the first refresh.
+
+        Uses the snapshot in the Tuya cloud device list, then the values saved
+        from the last run. Anything the device sends locally replaces both.
+        """
+        stored = _push_only(await self._store.async_load())
+        # Activity saved mid-clean is probably over by now; only trust "docked".
+        if "153" in stored and decode_dps153_to_state(stored["153"])[0] != RobovacState.DOCKED:
+            del stored["153"]
+
+        cloud = _push_only(cloud_dps)
+        self._cached_data = {**stored, **cloud, **self._cached_data}
+        logger.debug(
+            "Starting values for push-only DPS: from cloud %s, from storage %s, missing %s",
+            sorted(cloud),
+            sorted(set(stored) - set(cloud)),
+            [key for key in PUSH_ONLY_DPS if key not in self._cached_data],
+        )
 
     @property
     def is_data_fresh(self) -> bool:
@@ -73,6 +112,9 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
         changed = merged_dps != existing_dps
 
         if changed:
+            if _push_only(merged_dps) != _push_only(existing_dps):
+                self._store.async_delay_save(lambda: _push_only(self._cached_data), SAVE_DELAY)
+
             existing_dps = merged_dps
             
             # Update cache

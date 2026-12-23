@@ -457,8 +457,7 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
 
     _attr_name = "Eufy RoboVac S1 Pro"
     _attr_supported_features = (
-        VacuumEntityFeature.BATTERY
-        | VacuumEntityFeature.PAUSE
+        VacuumEntityFeature.PAUSE
         | VacuumEntityFeature.RETURN_HOME
         | VacuumEntityFeature.START
         | VacuumEntityFeature.STATE
@@ -668,9 +667,12 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
         self._last_known_activity = VacuumActivity.IDLE
         return VacuumActivity.IDLE
 
-    @property
-    def battery_level(self) -> int | None:
-        """Returns the battery level as a percentage"""
+    def _battery_percentage(self) -> int | None:
+        """Return the battery level as a percentage.
+
+        Newer Home Assistant versions dropped battery support from vacuum
+        entities, so this is only mirrored as a state attribute.
+        """
         if self.coordinator.data:
             # S1 Pro uses DPS 8 for battery level (confirmed from logs)
             value = self.coordinator.data.get("8")
@@ -702,6 +704,9 @@ class RobovacVacuum(CoordinatorEntity, StateVacuumEntity):
             # Only include essential attributes for end users
             if error_code := self.error_code:
                 attrs["error_code"] = error_code
+
+            if (battery := self._battery_percentage()) is not None:
+                attrs["battery_level"] = battery
             
         return attrs
     

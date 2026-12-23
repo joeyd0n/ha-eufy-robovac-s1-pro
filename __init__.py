@@ -109,6 +109,8 @@ async def _setup_manual_devices(hass: HomeAssistant, entry: ConfigEntry, tuya_se
                     local_key=local_key,
                 )
 
+                await coordinator.async_seed_dps(device.get("dps"))
+
                 # Try to get initial data, but don't fail if it doesn't work
                 try:
                     await coordinator.async_config_entry_first_refresh()
@@ -167,6 +169,8 @@ async def _setup_discovered_devices(hass: HomeAssistant, entry: ConfigEntry, tuy
                     device_id=device_id,
                     local_key=local_key,
                 )
+
+                await coordinator.async_seed_dps(device.get("dps"))
 
                 # Try to get initial data, but don't fail if it doesn't work
                 try:

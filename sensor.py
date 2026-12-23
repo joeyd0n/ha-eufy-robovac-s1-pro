@@ -47,82 +47,30 @@ def decode_varint(data: bytes, start_pos: int) -> tuple[int, int]:
 
 
 def parse_dps167_statistics(dps167_value: str) -> dict[str, int | None]:
-    """Parse statistics from DPS 167.
-    
-    Based on detailed analysis of S1 Pro data:
-    - Total count: Last field (varint, can be 1 or 2 bytes)
-    - Total area: 2-byte varint at fixed position 14-15
-    - Total time: Not yet identified in DPS 167
-    
-    Args:
-        dps167_value: Base64-encoded DPS 167 value
-        
-    Returns:
-        dict with keys: total_count, total_area, total_time_mins
+    """Parse cumulative statistics from DPS 167 (base64 protobuf).
+
+    Layout after the 1-byte length prefix:
+        field 1 = last session
+        field 2 = totals: 1 = time (seconds), 2 = area (m²), 3 = count
     """
     stats = {
         "total_count": None,
         "total_area": None,
         "total_time_mins": None,
     }
-    
+
     try:
-        # Decode base64
-        data = base64.b64decode(dps167_value)
-        
-        if len(data) == 0:
-            return stats
-        
-        # 1. Total count is in the last field as varint
-        # The last field has tag 0x18 (field #3, wire_type=0)
-        # It can be 1 byte (0-127) or 2+ bytes (128+)
-        
-        # Find the last field by looking for tag 0x18 from the end
-        if len(data) >= 2 and data[-2] == 0x18:
-            # Tag found, next byte is the value (1-byte varint)
-            stats["total_count"] = data[-1]
-        elif len(data) >= 3 and data[-3] == 0x18:
-            # Tag found, next 2 bytes are the value (2-byte varint)
-            byte1 = data[-2]
-            byte2 = data[-1]
-            if byte1 & 0x80:  # MSB set = multi-byte varint
-                stats["total_count"] = (byte1 & 0x7F) + (byte2 << 7)
-            else:
-                # Single byte value
-                stats["total_count"] = byte1
-        elif len(data) >= 4 and data[-4] == 0x18:
-            # Tag found, next 3 bytes are the value (3-byte varint, for 16384+)
-            byte1 = data[-3]
-            byte2 = data[-2]
-            byte3 = data[-1]
-            if (byte1 & 0x80) and (byte2 & 0x80):
-                stats["total_count"] = (byte1 & 0x7F) + ((byte2 & 0x7F) << 7) + (byte3 << 14)
-            elif byte1 & 0x80:
-                # 2-byte varint
-                stats["total_count"] = (byte1 & 0x7F) + (byte2 << 7)
-            else:
-                # Single byte
-                stats["total_count"] = byte1
-        
-        # 2. Total area is at fixed position 14-15 as 2-byte varint
-        # Confirmed positions for data length 18-19 bytes
-        if len(data) >= 16:
-            byte1 = data[14]
-            byte2 = data[15]
-            
-            # Decode 2-byte varint
-            if byte1 & 0x80:  # MSB set = multi-byte varint
-                area = (byte1 & 0x7F) + (byte2 << 7)
-                stats["total_area"] = area
-            else:
-                # Single byte value (unlikely for area, but handle it)
-                stats["total_area"] = byte1
-        
-        # 3. Total time: not yet reliably identified
-                
+        message = parse_protobuf_fields(base64.b64decode(dps167_value)[1:])
+        totals = parse_protobuf_fields(message[2][-1]) if 2 in message else {}
+        if 1 in totals:
+            stats["total_time_mins"] = totals[1][-1] // 60
+        if 2 in totals:
+            stats["total_area"] = totals[2][-1]
+        if 3 in totals:
+            stats["total_count"] = totals[3][-1]
     except Exception as e:
         _LOGGER.debug(f"Error parsing DPS 167: {e}")
-    
+
     return stats
 
 

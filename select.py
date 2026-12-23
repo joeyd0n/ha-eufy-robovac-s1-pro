@@ -1,4 +1,5 @@
 """Select platform for Eufy Robovac."""
+import base64
 import logging
 from typing import Any
 import asyncio
@@ -12,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN
+from .vacuum import parse_protobuf_fields
 
 logger = logging.getLogger(__name__)
 
@@ -39,13 +41,37 @@ CLEANING_MODES = {
     }
 }
 
-# Map DPS values to mode names
-DPS_TO_MODE_MAP = {
-    ("FAoKCgASABoAIgIIAhIGCAEQASAB", None): "vacuum",
-    ("FAoKCgIIAhIAGgAiABIGCAEQASAB", "low"): "mop_low",
-    ("FgoMCgIIAhIAGgAiAggBEgYIARABIAE=", "middle"): "mop_middle",
-    ("FgoMCgIIAhIAGgAiAggCEgYIARABIAE=", "high"): "mop_high",
-}
+# DPS 154 clean type (field 1 > field 1 > field 1)
+CLEAN_TYPE_VACUUM = 0
+CLEAN_TYPE_VACUUM_AND_MOP = 2
+MOP_LEVELS = ("low", "middle", "high")
+
+
+def _submessage(fields: dict[int, list], field_no: int) -> dict[int, list]:
+    """Parse a nested protobuf message; absent or empty gives {}."""
+    return parse_protobuf_fields(fields.get(field_no, [b""])[-1])
+
+
+def decode_cleaning_mode(dps154: str, dps10: str | None) -> str | None:
+    """Return the CLEANING_MODES key for DPS 154, or None if not one of ours.
+
+    Decoded by field rather than compared with the exact strings above, because
+    DPS 154 also carries unrelated settings and its water level can lag DPS 10.
+    """
+    message = parse_protobuf_fields(base64.b64decode(dps154)[1:])
+    if 1 not in message:
+        return None
+    params = _submessage(message, 1)
+    clean_type = _submessage(params, 1).get(1, [0])[-1]
+
+    if clean_type == CLEAN_TYPE_VACUUM:
+        return "vacuum"
+    if clean_type != CLEAN_TYPE_VACUUM_AND_MOP:
+        return None
+    if dps10 in MOP_LEVELS:
+        return f"mop_{dps10}"
+    return f"mop_{MOP_LEVELS[_submessage(params, 4).get(1, [0])[-1]]}"
+
 
 # S1 Pro Suction Power definitions
 # DPS 9: Internal suction level (gentle, normal, strong, max)
@@ -183,25 +209,14 @@ class CleaningModeSelect(CoordinatorEntity, SelectEntity):
         dps154 = self.coordinator.data.get("154", "")
         dps10 = self.coordinator.data.get("10", None)
         
-        # Check if DPS 10 is a string (water level)
-        if isinstance(dps10, str) and dps10 in ["low", "middle", "high"]:
-            water_level = dps10
-        else:
-            water_level = None
-        
-        # Try to find matching mode
-        mode_key = (dps154, water_level)
-        if mode_key in DPS_TO_MODE_MAP:
-            mode = DPS_TO_MODE_MAP[mode_key]
-            if mode in CLEANING_MODES:
-                self._last_option = CLEANING_MODES[mode]["name"]
-                return CLEANING_MODES[mode]["name"]
-        
-        # Try without water level (vacuum mode)
-        if dps154 == CLEANING_MODES["vacuum"]["dps154"]:
-            self._last_option = CLEANING_MODES["vacuum"]["name"]
-            return CLEANING_MODES["vacuum"]["name"]
-        
+        if dps154:
+            try:
+                mode = decode_cleaning_mode(dps154, dps10)
+            except Exception as e:
+                logger.debug("Error parsing DPS 154 %s: %s", dps154, e)
+            else:
+                self._last_option = CLEANING_MODES[mode]["name"] if mode else None
+
         return self._last_option
 
     async def async_select_option(self, option: str) -> None:
