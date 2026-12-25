@@ -13,7 +13,7 @@
     ],
     "iot_class": "local_polling",
     "config_flow": true,
-    "version": "1.4.0",
+    "version": "1.4.1",
     "dependencies": [],
     "integration_type": "device"
 }

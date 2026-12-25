@@ -166,9 +166,9 @@ def _decode_dps153_protobuf(decoded: bytes) -> tuple["RobovacState", str] | None
         field 2 (varint)  = state enum (see EUFY_WORKSTATE_MAP)
         field 3 (varint)  = play/charge sub-state (2 = paused when cleaning,
                             2 = fully charged when charging)
-        state 9 subfields = station activity: field 3 (bytes) = mop drying,
-                            field 7 (bytes) = mop washing, field 31 (bytes) =
-                            dust collecting
+        field 3 (bytes)   = charging
+        field 7 (bytes)   = mop washing or drying (its field 2: 1 or 2)
+        field 31 (bytes)  = dust collecting
     Returns None if the payload cannot be parsed as protobuf, so the caller
     can fall back to legacy byte-pattern matching.
     """
@@ -228,27 +228,14 @@ def _decode_dps153_protobuf(decoded: bytes) -> tuple["RobovacState", str] | None
     return state, substatus
 
 
-# Station activity submessages under state 9 (field number -> substatus).
-#
-# FIXED: field 7 was previously mapped to mop_washing and field 3 to
-# mop_drying (inherited from the legacy 0x3a / 0x1a byte tags). Field
-# tag 0x3a IS field 7 and 0x1a IS field 3, so the tags were read
-# correctly - but the two ACTIVITIES were transposed: the sensor reported
-# "Washing Mop" while the robot was drying. The assignment below is
-# corrected so field 7 = drying.
-#
-# Confidence:
-#   31 - confirmed (dust collection)
-#    7 - confirmed drying (observed: app "Drying Mop" -> field 7 present)
-#    3 - inferred washing by transposition; confirm during a real wash
-STATION_ACTIVITY_FIELDS = {
-    31: "dust_collecting",
-    7: "mop_drying",
-    3: "mop_washing",
-}
-
-# Precedence when more than one activity submessage is present.
-STATION_ACTIVITY_PRECEDENCE = [31, 7, 3]
+# Station activity under state 9. Field numbers are from eufy-clean's WorkStatus
+# message; field 31 is not in it, but was seen while the station collected dust.
+FIELD_GO_WASH = 7
+FIELD_STATION = 14
+FIELD_DUST_COLLECTING = 31
+# Field 7 covers both washing and drying. Its own field 2 says which; when that is
+# missing the vacuum is only on its way to a wash.
+GO_WASH_MODES = {1: "mop_washing", 2: "mop_drying"}
 
 
 def get_station_activity_fields(fields: dict[int, list]) -> list[int]:
@@ -262,7 +249,7 @@ def get_station_activity_fields(fields: dict[int, list]) -> list[int]:
     return sorted(
         field_no
         for field_no, values in fields.items()
-        if field_no not in (1, 2, 3) or field_no in STATION_ACTIVITY_FIELDS
+        if field_no not in (1, 2, 3)  # mode, state and charging
         for value in values
         if isinstance(value, bytes)
     )
@@ -276,23 +263,22 @@ def _decode_station_activity(fields: dict[int, list], decoded: bytes) -> str:
     "mop_operations", which read as a definite mop action and was shown
     while the robot was actually adding or draining water.
     """
-    present = [
-        field_no
-        for field_no in STATION_ACTIVITY_PRECEDENCE
-        if _has_submessage(fields, field_no)
-    ]
+    if _has_submessage(fields, FIELD_DUST_COLLECTING):
+        return "dust_collecting"
 
-    if len(present) > 1:
-        logger.info(
-            "DPS 153 state 9 has multiple activity submessages %s - "
-            "using %s by precedence (payload: %s)",
-            present,
-            STATION_ACTIVITY_FIELDS[present[0]],
-            decoded.hex(" "),
-        )
+    if _has_submessage(fields, FIELD_GO_WASH):
+        go_wash = parse_protobuf_fields(fields[FIELD_GO_WASH][-1])
+        if substatus := GO_WASH_MODES.get(_first_varint(go_wash, 2)):
+            return substatus
 
-    if present:
-        return STATION_ACTIVITY_FIELDS[present[0]]
+    if _has_submessage(fields, FIELD_STATION):
+        station = parse_protobuf_fields(fields[FIELD_STATION][-1])
+        if _has_submessage(station, 4):  # water tanks: 1 = filling clean, 2 = removing dirty
+            tanks = parse_protobuf_fields(station[4][-1])
+            if _first_varint(tanks, 2):
+                return "dirty_water_removal"
+            if _first_varint(tanks, 1):
+                return "water_refilling"
 
     # Unmapped station activity (water fill / dirty-water drain / other).
     # Log the field signature so it can be mapped precisely.

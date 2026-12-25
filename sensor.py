@@ -9,7 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 import base64
 import logging
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN, STATION_DPS
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
 from .station import WATER_LEVELS, Station, StationEntity
 # vacuum.pyから状態判定関数と説明文をインポート
@@ -91,6 +91,7 @@ async def async_setup_entry(
         # Add running status sensor (DPS 153 with DPS 2 fallback)
         devices.append(
             RunningStatusSensor(
+                station=props[CONF_STATION],
                 coordinator=coordinator,
             )
         )
@@ -215,10 +216,18 @@ class RunningStatusSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity,
     _attr_name = "Running Status"
     _attr_icon = "mdi:robot-vacuum"
     
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, station: Station, **kwargs):
         super().__init__(*args, **kwargs)
+        self._station = station
         self._last_status = "Unknown"
         self._last_icon = "mdi:robot-vacuum"
+
+    def _decode(self, dps153: str) -> tuple[RobovacState, str]:
+        """Decode DPS 153. If it is vague about the station, use the station's own report."""
+        state, substatus = decode_dps153_to_state(dps153)
+        if substatus == "station_activity" and self._station.water_activity:
+            substatus = self._station.water_activity
+        return state, substatus
     
     @property
     def available(self) -> bool:
@@ -237,7 +246,7 @@ class RunningStatusSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity,
         
         if dps153:
             # FIXED: structural protobuf decode (see vacuum.decode_dps153_to_state)
-            detected_state, substatus = decode_dps153_to_state(dps153)
+            detected_state, substatus = self._decode(dps153)
             
             # FIXED: Unmapped-but-real states (substatus "state_<n>") are shown
             # as e.g. "State 11" instead of a dead "Unknown", so users can see
@@ -277,8 +286,9 @@ class RunningStatusSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity,
             dps153 = self.coordinator.data.get("153", "")
             if dps153:
                 attrs["dps_153_raw"] = dps153
+                attrs["dps_173_raw"] = self.coordinator.data.get(STATION_DPS)
                 try:
-                    detected_state, substatus = decode_dps153_to_state(dps153)
+                    detected_state, substatus = self._decode(dps153)
                     attrs["decoded_state"] = detected_state.value
                     attrs["decoded_substatus"] = substatus
                     raw = base64.b64decode(dps153)
@@ -305,7 +315,7 @@ class RunningStatusSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity,
         dps153 = self.coordinator.data.get("153", "")
         
         if dps153:
-            detected_state, substatus = decode_dps153_to_state(dps153)
+            detected_state, substatus = self._decode(dps153)
             
             # 状態に応じたアイコンを返す
             icon = "mdi:robot-vacuum"

@@ -39,6 +39,7 @@ class Station:
         self.clean_water: str | None = None
         self.clean_water_percent: int | None = None
         self.dirty_water: str | None = None
+        self.water_activity: str | None = None  # a key of SUBSTATUS_DESCRIPTIONS
         self._reported: AutoActionCfg | None = None
         self._pending: AutoActionCfg | None = None  # sent, not yet reported back
         self._cancel_timeout: Callable[[], None] | None = None
@@ -75,10 +76,18 @@ class Station:
             _LOGGER.debug("Could not read station data %s: %s", raw, e)
             return
 
-        # Some reports only carry the station's activity
+        # Not every report carries the settings
         if report.HasField("auto_cfg_status"):
             self._reported = report.auto_cfg_status
             self._clear_pending()
+            # Without settings this could be one of our own commands sent back, whose
+            # fields would be misread as activity
+            if report.status.waste_water_recycling:
+                self.water_activity = "dirty_water_removal"
+            elif report.status.clear_water_adding:
+                self.water_activity = "water_refilling"
+            else:
+                self.water_activity = None
         self._read_water(report)
 
     def _read_water(self, report: StationResponse) -> None:
