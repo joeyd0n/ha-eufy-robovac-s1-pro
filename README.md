@@ -6,10 +6,10 @@ A custom integration for the Eufy RoboVac S1 Pro (T2080). It signs in to your Eu
 
 - Vacuum: start, pause, return to dock, fan speed
 - Camera: live floor map with rooms, the vacuum's position and its cleaning path
-- Sensors: battery, running status, total cleaning count, total cleaning area
-- Selects: cleaning mode, suction power, water level
-- Buttons: start, pause, resume, return to dock, and one per room
-- Switch: auto-return cleaning
+- Sensors: battery, running status, total cleaning count, total cleaning area, clean and dirty water level
+- Selects: cleaning mode, suction power, water level, drying time, auto empty frequency, mop wash frequency
+- Buttons: start, pause, resume, return to dock, one per room, and wash mop, dry mop, stop drying and empty dust bin
+- Switches: auto-return cleaning, auto mop washing, auto empty, plus auto detergent and auto disinfectant if the station uses them
 
 ## Install
 
@@ -25,7 +25,7 @@ Then go to Settings > Devices & services > Add integration and choose Eufy RoboV
 
 The map code has been tested on the S1 Pro by the eufy-clean project, but not yet as part of this integration.
 
-The rooms and their names come from the Eufy app, so save a map there first. The map camera and room buttons appear once the vacuum has sent its map. It refreshes about every 15 minutes while docked and every few seconds while cleaning.
+The rooms and their names come from the Eufy app, so save a map there first. The map camera and room buttons appear once the vacuum has sent its map. It refreshes about every 15 minutes while docked and every few seconds while cleaning. The camera's state is `streaming` while the vacuum is on the move and the map is live, and `idle` otherwise.
 
 To clean several rooms in order, use their names or ids. The ids are in the map camera's `rooms` attribute.
 
@@ -48,6 +48,17 @@ Good to know:
 - If the vacuum refuses a map connection, the integration waits 30 minutes before trying again, because quick retries make it refuse for longer.
 - Do not run another integration that opens the same map connection, such as eufy-clean, for the same vacuum.
 
+## Base station
+
+The base station controls have not been tested on a real S1 Pro yet. Stay nearby the first time you use them.
+
+- The settings and water levels are unavailable until the station reports them. If they stay that way, change a station setting in the Eufy app.
+- A changed setting shows right away. If the station does not confirm it within 30 seconds, it goes back to the last reported value.
+- Mop wash frequency only changes what is counted: rooms, minutes or square metres. The number itself stays as set in the Eufy app, so check it there after switching.
+- Auto detergent and auto disinfectant appear the first time the station reports them as on.
+
+[dashboard_card.yaml](dashboard_card.yaml) is a ready-made card with the map, room buttons and station controls.
+
 ## If a sensor shows unknown
 
 The vacuum only sends its running status, cleaning mode and totals when they change. The integration fills them in at startup from the Tuya device list, then from the last saved values. With debug logging on, look for `Starting values for push-only DPS` to see which were found. Running one cleaning cycle should fill in any that are missing.
@@ -56,4 +67,4 @@ Logs contain your device ID and local IP addresses. Remove them before posting a
 
 ## Credits
 
-Based on [dracoqcca/ha-eufy-robovac-s1-pro-vlan](https://github.com/dracoqcca/ha-eufy-robovac-s1-pro-vlan), [tkoba1974/ha-eufy-robovac-s1-pro](https://github.com/tkoba1974/ha-eufy-robovac-s1-pro) and [Rjevski/ha-eufy-robovac-g10-hybrid](https://github.com/Rjevski/ha-eufy-robovac-g10-hybrid). The map code in [eufy_clean](eufy_clean/README.md) comes from [jeppesens/eufy-clean](https://github.com/jeppesens/eufy-clean) and has [its own license](eufy_clean/LICENSE.md). Everything else is released under the [MIT License](LICENSE). Not affiliated with Anker or Eufy.
+Based on [dracoqcca/ha-eufy-robovac-s1-pro-vlan](https://github.com/dracoqcca/ha-eufy-robovac-s1-pro-vlan), [tkoba1974/ha-eufy-robovac-s1-pro](https://github.com/tkoba1974/ha-eufy-robovac-s1-pro) and [Rjevski/ha-eufy-robovac-g10-hybrid](https://github.com/Rjevski/ha-eufy-robovac-g10-hybrid). The map and base station message code in [eufy_clean](eufy_clean/README.md) comes from [jeppesens/eufy-clean](https://github.com/jeppesens/eufy-clean) and has [its own license](eufy_clean/LICENSE.md). Everything else is released under the [MIT License](LICENSE). Not affiliated with Anker or Eufy.

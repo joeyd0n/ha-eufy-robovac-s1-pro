@@ -1,0 +1,56 @@
+# Dashboard card for the Eufy RoboVac S1 Pro.
+# On a dashboard: Edit > Add card > Manual, then paste all of this.
+# Entity ids can differ. Yours are on the integration's device page. Replace the
+# two room buttons with your own rooms, and delete lines you don't need.
+type: vertical-stack
+cards:
+  - type: picture-entity
+    entity: camera.map
+    camera_view: auto
+    show_name: false
+    show_state: false
+  - type: tile
+    entity: vacuum.eufy_robovac_s1_pro
+    features:
+      - type: vacuum-commands
+        commands: [start_pause, return_home]
+  - type: grid
+    title: Rooms
+    columns: 2
+    square: false
+    cards:
+      - type: button
+        entity: button.clean_kitchen
+        tap_action: {action: toggle}
+      - type: button
+        entity: button.clean_hallway
+        tap_action: {action: toggle}
+  - type: grid
+    title: Base station
+    columns: 4
+    square: false
+    cards:
+      - type: button
+        entity: button.wash_mop
+        tap_action: {action: toggle}
+      - type: button
+        entity: button.dry_mop
+        tap_action: {action: toggle}
+      - type: button
+        entity: button.stop_drying
+        tap_action: {action: toggle}
+      - type: button
+        entity: button.empty_dust_bin
+        tap_action: {action: toggle}
+  - type: entities
+    title: Base station settings
+    show_header_toggle: false
+    entities:
+      - sensor.running_status
+      - sensor.clean_water_level
+      - sensor.dirty_water_level
+      - switch.auto_mop_washing
+      - select.mop_wash_frequency
+      - select.drying_time
+      - switch.auto_empty
+      - select.auto_empty_frequency

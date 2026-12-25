@@ -9,8 +9,9 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 import base64
 import logging
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
+from .station import WATER_LEVELS, Station, StationEntity
 # vacuum.pyから状態判定関数と説明文をインポート
 from .vacuum import (
     decode_dps153_to_state,
@@ -97,11 +98,48 @@ async def async_setup_entry(
         # Add statistics sensors (from DPS 167)
         devices.append(TotalCleaningCountSensor(coordinator=coordinator))
         devices.append(TotalCleaningAreaSensor(coordinator=coordinator))
+
+        station = props[CONF_STATION]
+        devices += [CleanWaterSensor(station), DirtyWaterSensor(station)]
         # TODO: Uncomment when time data position is identified
         # devices.append(TotalCleaningTimeSensor(coordinator=coordinator))
 
     if devices:
         return async_add_devices(devices)
+
+
+class WaterSensor(StationEntity, SensorEntity):
+    """Base class for the base station's water tank levels."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = WATER_LEVELS
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+
+class CleanWaterSensor(WaterSensor):
+    def __init__(self, station: Station) -> None:
+        super().__init__(station, "clean_water", "Clean Water Level", "mdi:water-check")
+
+    @property
+    def native_value(self) -> str | None:
+        return self.station.clean_water
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        percent = self.station.clean_water_percent
+        return {} if percent is None else {"percent": percent}
+
+
+class DirtyWaterSensor(WaterSensor):
+    def __init__(self, station: Station) -> None:
+        super().__init__(station, "dirty_water", "Dirty Water Level", "mdi:water-alert")
+
+    @property
+    def native_value(self) -> str | None:
+        return self.station.dirty_water
 
 
 class BatteryPercentageSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SensorEntity):

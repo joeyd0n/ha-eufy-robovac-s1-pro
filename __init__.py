@@ -12,11 +12,12 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MANUAL_DEVICES, CONF_MAP, DOMAIN, PLATFORMS
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MANUAL_DEVICES, CONF_MAP, CONF_STATION, DOMAIN, PLATFORMS
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .discovery import discover
 from .eufy_local_id_grabber.clients import EufyHomeSession, TuyaAPIError, TuyaAPISession
 from .robot_map import RobotMap
+from .station import Station
 
 logger = logging.getLogger(__name__)
 
@@ -120,9 +121,13 @@ async def _async_add_device(
         # Still add the device, it might come online later
         logger.warning("Could not get initial data for device %s at %s: %s", device_id, host, e)
 
+    station = Station(hass, coordinator)
+    entry.async_on_unload(station.async_start())
+
     hass.data[DOMAIN][entry.entry_id][CONF_DISCOVERED_DEVICES][f"{home_id}-{device_id}"] = {
         CONF_COORDINATOR: coordinator,
         CONF_MAP: RobotMap(hass, coordinator, tuya_session, host, local_key),
+        CONF_STATION: station,
     }
 
 

@@ -1,12 +1,15 @@
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN, RobovacDPs
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN, RobovacDPs
+from .eufy_clean.proto.cloud.station_pb2 import AutoActionCfg, WashCfg
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
+from .station import Station, StationSettingEntity
 
 
 async def async_setup_entry(
@@ -18,6 +21,9 @@ async def async_setup_entry(
 
     for props in discovered_devices.values():
         _add_when_reported(config_entry, props[CONF_COORDINATOR], async_add_devices)
+        station = props[CONF_STATION]
+        async_add_devices([AutoMopWashingSwitch(station), AutoEmptySwitch(station)])
+        _add_optional_station_switches(hass, config_entry, station, async_add_devices)
 
 
 def _add_when_reported(config_entry: ConfigEntry, coordinator, async_add_devices: AddEntitiesCallback) -> None:
@@ -33,6 +39,98 @@ def _add_when_reported(config_entry: ConfigEntry, coordinator, async_add_devices
 
     config_entry.async_on_unload(coordinator.async_add_listener(check))
     check()
+
+
+def _add_optional_station_switches(
+    hass: HomeAssistant, config_entry: ConfigEntry, station: Station, async_add_devices: AddEntitiesCallback
+) -> None:
+    """Add switches for features not every station has.
+
+    The station leaves these settings out while they are off, so add each one the
+    first time it is on, and from then on at every startup.
+    """
+    waiting = [
+        OptionalStationSwitch(station, "detergent", "Auto Detergent", "mdi:bottle-tonic-plus-outline"),
+        OptionalStationSwitch(station, "make_disinfectant", "Auto Disinfectant", "mdi:shield-plus-outline"),
+    ]
+    registry = er.async_get(hass)
+
+    @callback
+    def check() -> None:
+        ready = [
+            switch
+            for switch in waiting
+            if switch.is_on or registry.async_get_entity_id("switch", DOMAIN, switch.unique_id)
+        ]
+        if ready:
+            waiting[:] = [switch for switch in waiting if switch not in ready]
+            async_add_devices(ready)
+
+    config_entry.async_on_unload(station.coordinator.async_add_listener(check))
+    check()
+
+
+class StationSwitch(StationSettingEntity, SwitchEntity):
+    """Base class for the base station's on/off settings."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def _get(self, settings: AutoActionCfg) -> bool:
+        raise NotImplementedError
+
+    def _set(self, settings: AutoActionCfg, on: bool) -> None:
+        raise NotImplementedError
+
+    @property
+    def is_on(self) -> bool | None:
+        settings = self.station.settings
+        return None if settings is None else self._get(settings)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.station.async_change(lambda settings: self._set(settings, True))
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.station.async_change(lambda settings: self._set(settings, False))
+
+
+class AutoMopWashingSwitch(StationSwitch):
+    """Wash the mop at the station during and after a clean."""
+
+    def __init__(self, station: Station) -> None:
+        super().__init__(station, "auto_wash", "Auto Mop Washing", "mdi:water-sync", "wash")
+
+    def _get(self, settings: AutoActionCfg) -> bool:
+        return settings.wash.cfg == WashCfg.STANDARD
+
+    def _set(self, settings: AutoActionCfg, on: bool) -> None:
+        settings.wash.cfg = WashCfg.STANDARD if on else WashCfg.CLOSE
+
+
+class AutoEmptySwitch(StationSwitch):
+    """Empty the dust bin at the station."""
+
+    def __init__(self, station: Station) -> None:
+        super().__init__(station, "auto_empty", "Auto Empty", "mdi:delete-restore", "collectdust_v2")
+
+    def _get(self, settings: AutoActionCfg) -> bool:
+        return settings.collectdust_v2.sw.value
+
+    def _set(self, settings: AutoActionCfg, on: bool) -> None:
+        settings.collectdust_v2.sw.value = on
+
+
+class OptionalStationSwitch(StationSwitch):
+    """An on/off setting stored directly in the settings, under its key."""
+
+    def __init__(self, station: Station, key: str, name: str, icon: str) -> None:
+        super().__init__(station, key, name, icon)
+        self._key = key
+
+    def _get(self, settings: AutoActionCfg) -> bool:
+        return getattr(settings, self._key)
+
+    def _set(self, settings: AutoActionCfg, on: bool) -> None:
+        setattr(settings, self._key, on)
 
 
 class AutoReturnCleaningSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):

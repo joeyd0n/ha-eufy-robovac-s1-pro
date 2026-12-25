@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN
+from .const import DOMAIN, STATION_DPS
 from .tuya import Message, TuyaDevice, TuyaException
 from .vacuum import RobovacState, decode_dps153_to_state
 
@@ -20,14 +20,17 @@ logger = logging.getLogger(__name__)
 # Command echoes (5, 152) are left out on purpose: a stale "pause" would make
 # Start resume instead of starting a new clean.
 PUSH_ONLY_DPS = ("153", "154", "167")
+# Base station settings are looked up in the cloud but not saved: they are sent back
+# as a whole when one changes, so an outdated copy could undo a change made in the app.
+CLOUD_DPS = (*PUSH_ONLY_DPS, STATION_DPS)
 STORAGE_VERSION = 1
 SAVE_DELAY = 10  # seconds
 CLOUD_REFRESH_INTERVAL = 60  # seconds between cloud lookups when the connection keeps dropping
 
 
-def _push_only(dps: dict | None) -> dict:
+def _push_only(dps: dict | None, keys: tuple[str, ...] = PUSH_ONLY_DPS) -> dict:
     """Return the non-empty push-only values in dps."""
-    return {key: dps[key] for key in PUSH_ONLY_DPS if dps and dps.get(key)}
+    return {key: dps[key] for key in keys if dps and dps.get(key)}
 
 
 class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
@@ -79,13 +82,13 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
         if "153" in stored and decode_dps153_to_state(stored["153"])[0] != RobovacState.DOCKED:
             del stored["153"]
 
-        cloud = _push_only(cloud_dps)
+        cloud = _push_only(cloud_dps, CLOUD_DPS)
         self._cached_data = {**stored, **cloud, **self._cached_data}
         logger.debug(
             "Starting values for push-only DPS: from cloud %s, from storage %s, missing %s",
             sorted(cloud),
             sorted(set(stored) - set(cloud)),
-            [key for key in PUSH_ONLY_DPS if key not in self._cached_data],
+            [key for key in CLOUD_DPS if key not in self._cached_data],
         )
 
     async def async_set_dps(self, dps: dict) -> None:
@@ -110,7 +113,7 @@ class EufyTuyaDataUpdateCoordinator(DataUpdateCoordinator):
             await asyncio.sleep(wait)
         self._last_cloud_refresh = time.monotonic()
         try:
-            cloud = _push_only(await self._fetch_cloud_dps())
+            cloud = _push_only(await self._fetch_cloud_dps(), CLOUD_DPS)
         except Exception as e:
             logger.debug("Could not look up the status in the cloud: %s", type(e).__name__)
             return

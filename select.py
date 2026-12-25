@@ -11,7 +11,9 @@ from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN
+from .eufy_clean.proto.cloud.station_pb2 import AutoActionCfg, CollectDustCfgV2, Duration, WashCfg
+from .station import Station, StationSettingEntity
 from .vacuum import parse_protobuf_fields
 
 logger = logging.getLogger(__name__)
@@ -152,6 +154,9 @@ async def async_setup_entry(
         
         # Add Water Level Select
         entities.append(WaterLevelSelect(coordinator=coordinator))
+
+        station = props[CONF_STATION]
+        entities += [DryingTimeSelect(station), AutoEmptyFrequencySelect(station), MopWashFrequencySelect(station)]
     
     async_add_entities(entities)
 
@@ -430,3 +435,95 @@ class WaterLevelSelect(CoordinatorEntity, SelectEntity):
         await self.coordinator.async_request_refresh()
         
         logger.info(f"Water level set to: {level_config['name']}")
+
+
+class StationSelect(StationSettingEntity, SelectEntity):
+    """Base class for the base station's settings with several choices."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def _get(self, settings: AutoActionCfg) -> str | None:
+        raise NotImplementedError
+
+    def _set(self, settings: AutoActionCfg, option: str) -> None:
+        raise NotImplementedError
+
+    @property
+    def current_option(self) -> str | None:
+        settings = self.station.settings
+        return None if settings is None else self._get(settings)
+
+    async def async_select_option(self, option: str) -> None:
+        await self.station.async_change(lambda settings: self._set(settings, option))
+
+
+class DryingTimeSelect(StationSelect):
+    """How long the station dries the mop."""
+
+    LEVELS = {"2 hours": Duration.SHORT, "3 hours": Duration.MEDIUM, "4 hours": Duration.LONG}
+    _attr_options = list(LEVELS)
+
+    def __init__(self, station: Station) -> None:
+        super().__init__(station, "drying_time", "Drying Time", "mdi:timer-sand", "dry")
+
+    def _get(self, settings: AutoActionCfg) -> str | None:
+        return next((name for name, level in self.LEVELS.items() if level == settings.dry.duration.level), None)
+
+    def _set(self, settings: AutoActionCfg, option: str) -> None:
+        settings.dry.duration.level = self.LEVELS[option]
+
+
+class AutoEmptyFrequencySelect(StationSelect):
+    """How often the station empties the dust bin."""
+
+    SMART = 2  # valid, but the compiled message has no name for it
+    CHOICES = ["Smart", "15 min", "30 min", "45 min", "60 min"]
+
+    def __init__(self, station: Station) -> None:
+        super().__init__(station, "auto_empty_frequency", "Auto Empty Frequency", "mdi:delete-clock", "collectdust_v2")
+
+    @property
+    def options(self) -> list[str]:
+        """The choices, plus the current setting if it is a different one."""
+        current = self.current_option
+        return self.CHOICES if current is None or current in self.CHOICES else [*self.CHOICES, current]
+
+    def _get(self, settings: AutoActionCfg) -> str | None:
+        mode = settings.collectdust_v2.mode
+        if mode.value == self.SMART:
+            return "Smart"
+        if mode.value == CollectDustCfgV2.Mode.BY_TIME:
+            return f"{mode.time} min"
+        if mode.value == CollectDustCfgV2.Mode.BY_TASK:
+            return f"Every {mode.task} cleans" if mode.task > 1 else "Every clean"
+        return None
+
+    def _set(self, settings: AutoActionCfg, option: str) -> None:
+        if option == self._get(settings):
+            return
+        mode = settings.collectdust_v2.mode
+        if option == "Smart":
+            mode.value = self.SMART
+        else:
+            mode.value = CollectDustCfgV2.Mode.BY_TIME
+            mode.time = int(option.split()[0])
+
+
+class MopWashFrequencySelect(StationSelect):
+    """What decides when the vacuum returns to wash its mop."""
+
+    MODES = {
+        "By room": WashCfg.BackwashFreq.ByPartition,
+        "By time": WashCfg.BackwashFreq.ByTime,
+        "By area": WashCfg.BackwashFreq.ByArea,
+    }
+    _attr_options = list(MODES)
+
+    def __init__(self, station: Station) -> None:
+        super().__init__(station, "wash_frequency", "Mop Wash Frequency", "mdi:calendar-sync", "wash")
+
+    def _get(self, settings: AutoActionCfg) -> str | None:
+        return next((name for name, mode in self.MODES.items() if mode == settings.wash.wash_freq.mode), None)
+
+    def _set(self, settings: AutoActionCfg, option: str) -> None:
+        settings.wash.wash_freq.mode = self.MODES[option]

@@ -109,6 +109,11 @@ class RobotMap:
         return lambda: self._listeners.remove(listener)
 
     @property
+    def is_live(self) -> bool:
+        """True while the vacuum is on the move and sending map updates."""
+        return self._feed.connected and self._is_active()
+
+    @property
     def map_id(self) -> int:
         return self._feed.state.map_id
 

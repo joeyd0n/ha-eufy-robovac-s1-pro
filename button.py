@@ -7,9 +7,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 import asyncio
 import logging
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, DOMAIN, MAINTENANCE_ITEMS, RobovacDPs
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, CONF_STATION, DOMAIN, MAINTENANCE_ITEMS, RobovacDPs
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
+from .station import Station, StationEntity
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,14 @@ S1_PRO_COMMANDS = {
     "pause": "AggN",        # Pause
     "return": "AggG",       # Return to dock
 }
+
+# Base station buttons: key, name, icon, action
+STATION_BUTTONS = (
+    ("wash_mop", "Wash Mop", "mdi:water-sync", {"go_selfcleaning": True}),
+    ("dry_mop", "Dry Mop", "mdi:hair-dryer", {"go_dry": True}),
+    ("stop_drying", "Stop Drying", "mdi:hair-dryer-outline", {"go_dry": False}),
+    ("empty_dust_bin", "Empty Dust Bin", "mdi:delete-empty", {"go_collect_dust": True}),
+)
 
 
 async def async_setup_entry(
@@ -40,6 +49,8 @@ async def async_setup_entry(
         devices.append(ResumeButton(coordinator=coordinator))
         devices.append(ReturnToDockButton(coordinator=coordinator))
         
+        devices.extend(StationButton(props[CONF_STATION], *button) for button in STATION_BUTTONS)
+
         # Only add maintenance reset buttons if the reset DPS is available
         if coordinator.data and RobovacDPs.ROBOVAC_REPLACE_DPS_ID_115 in coordinator.data:
             for maintenance_item in MAINTENANCE_ITEMS:
@@ -236,6 +247,17 @@ class CleanRoomButton(VacuumControlButton):
 
     async def async_press(self) -> None:
         await self._map.async_clean_rooms([self._room_id])
+
+
+class StationButton(StationEntity, ButtonEntity):
+    """Button to start or stop something at the base station."""
+
+    def __init__(self, station: Station, key: str, name: str, icon: str, action: dict[str, bool]) -> None:
+        super().__init__(station, key, name, icon)
+        self._action = action
+
+    async def async_press(self) -> None:
+        await self.station.async_action(**self._action)
 
 
 class MaintenanceResetButton(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, ButtonEntity):

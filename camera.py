@@ -38,6 +38,11 @@ class MapCamera(Camera):
         return self._map.image is not None
 
     @property
+    def is_streaming(self) -> bool:
+        """Home Assistant shows "streaming" when true, otherwise "idle"."""
+        return self._map.is_live
+
+    @property
     def extra_state_attributes(self) -> dict:
         return {"rooms": {str(room_id): name for room_id, name in self._map.rooms.items()}}
 
@@ -47,3 +52,5 @@ class MapCamera(Camera):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.async_on_remove(self._map.async_add_listener(self.async_write_ha_state))
+        # The map reports no change when its connection drops, so check on every poll too
+        self.async_on_remove(self._map.coordinator.async_add_listener(self.async_write_ha_state))
