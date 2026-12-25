@@ -124,7 +124,7 @@ async def _async_add_device(
         # Still add the device, it might come online later
         logger.warning("Could not get initial data for device %s at %s: %s", device_id, host, e)
 
-    # The devices for rooms, base station and settings link to this one, so create it first
+    # The devices for the map, rooms, base station and settings link to this one, so create it first
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, identifiers={(DOMAIN, device_id)}, **MAIN_DEVICE
     )

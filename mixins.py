@@ -6,10 +6,12 @@ MAIN_DEVICE = {"manufacturer": "Eufy", "name": "Eufy RoboVac S1 Pro", "model": "
 
 # Home Assistant can't show custom sections on a device page, so each group of
 # entities is a device of its own, linked to the vacuum.
+GROUP_MAP = "map"
 GROUP_ROOMS = "rooms"
 GROUP_STATION = "station"
 GROUP_SETTINGS = "settings"
 GROUP_NAMES = {
+    GROUP_MAP: "S1 Pro Map",
     GROUP_ROOMS: "S1 Pro Rooms",
     GROUP_STATION: "S1 Pro Base Station",
     GROUP_SETTINGS: "S1 Pro Robot Settings",
