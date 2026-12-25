@@ -7,7 +7,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, DOMAIN, VOLUME_DPS
-from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
+from .mixins import GROUP_SETTINGS, CoordinatorTuyaDeviceUniqueIDMixin
 
 
 async def async_setup_entry(
@@ -37,6 +37,7 @@ def _add_when_reported(config_entry: ConfigEntry, coordinator, async_add_devices
 
 
 class VolumeNumberInput(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, NumberEntity):
+    _device_group = GROUP_SETTINGS
     _attr_name = "Volume"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = "slider"

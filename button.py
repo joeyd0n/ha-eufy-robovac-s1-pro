@@ -9,7 +9,7 @@ import logging
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, CONF_STATION, DOMAIN, FIND_ROBOT_DPS, MAINTENANCE_ITEMS, RobovacDPs
 from .coordinators import EufyTuyaDataUpdateCoordinator
-from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
+from .mixins import GROUP_ROOMS, CoordinatorTuyaDeviceUniqueIDMixin, group_device_info
 from .station import Station, StationEntity
 
 logger = logging.getLogger(__name__)
@@ -244,6 +244,10 @@ class CleanRoomButton(VacuumControlButton):
         self._room_id = room_id
         self._attr_name = f"Clean {robot_map.rooms[room_id]}"
         self._attr_unique_id = f"{robot_map.coordinator.tuya_client.device_id}_clean_room_{map_id}_{room_id}"
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return group_device_info(self.coordinator.tuya_client.device_id, GROUP_ROOMS)
 
     @property
     def available(self) -> bool:

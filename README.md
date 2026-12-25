@@ -13,6 +13,8 @@ A custom integration for the Eufy RoboVac S1 Pro (T2080). It signs in to your Eu
 - Buttons: start, pause, resume, return to dock, one per room, and wash mop, dry mop, stop drying, empty dust bin and find robot
 - Switches: auto-return cleaning, Do Not Disturb, visual anti-drop, BoostIQ, auto mop washing, auto empty, plus auto detergent and auto disinfectant if the station uses them
 
+The entities are grouped into linked devices: the vacuum itself (with its diagnostic sensors), S1 Pro Rooms, S1 Pro Base Station and S1 Pro Robot Settings.
+
 ## Install
 
 Requires Home Assistant 2025.1 or later.

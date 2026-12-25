@@ -5,11 +5,10 @@ from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, STATION_DPS
+from .const import STATION_DPS
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .eufy_clean.proto.cloud.station_pb2 import (
     AutoActionCfg,
@@ -18,6 +17,7 @@ from .eufy_clean.proto.cloud.station_pb2 import (
     StationResponse,
 )
 from .eufy_clean.utils import decode, encode_message
+from .mixins import GROUP_STATION, group_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -162,7 +162,7 @@ class StationEntity(CoordinatorEntity):
         self._attr_name = name
         self._attr_icon = icon
         self._attr_unique_id = f"{device_id}_station_{key}"
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)}, manufacturer="Eufy")
+        self._attr_device_info = group_device_info(device_id, GROUP_STATION)
 
 
 class StationSettingEntity(StationEntity):

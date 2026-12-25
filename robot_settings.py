@@ -7,14 +7,15 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity import DeviceInfo, EntityCategory
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, DO_NOT_DISTURB_DPS, SETTINGS_DPS
+from .const import DO_NOT_DISTURB_DPS, SETTINGS_DPS
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .eufy_clean.proto.cloud.undisturbed_pb2 import Undisturbed, UndisturbedRequest, UndisturbedResponse
 from .eufy_clean.utils import decode, encode_message, encode_varint
+from .mixins import GROUP_SETTINGS, group_device_info
 from .vacuum import parse_protobuf_fields
 
 _LOGGER = logging.getLogger(__name__)
@@ -150,7 +151,7 @@ class RobotSettingEntity(CoordinatorEntity):
         self._attr_name = name
         self._attr_icon = icon
         self._attr_unique_id = f"{device_id}_setting_{key}"
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)}, manufacturer="Eufy")
+        self._attr_device_info = group_device_info(device_id, GROUP_SETTINGS)
 
     @property
     def available(self) -> bool:
