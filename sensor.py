@@ -9,7 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 import base64
 import logging
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN, STATION_DPS
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN, SETTINGS_DPS, STATION_DPS
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
 from .station import WATER_LEVELS, Station, StationEntity
 # vacuum.pyから状態判定関数と説明文をインポート
@@ -287,6 +287,7 @@ class RunningStatusSensor(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity,
             if dps153:
                 attrs["dps_153_raw"] = dps153
                 attrs["dps_173_raw"] = self.coordinator.data.get(STATION_DPS)
+                attrs["dps_176_raw"] = self.coordinator.data.get(SETTINGS_DPS)
                 try:
                     detected_state, substatus = self._decode(dps153)
                     attrs["decoded_state"] = detected_state.value

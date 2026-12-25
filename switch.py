@@ -6,9 +6,11 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN, RobovacDPs
-from .eufy_clean.proto.cloud.station_pb2 import AutoActionCfg, WashCfg
+from .const import CONF_COORDINATOR, BOOST_IQ_DPS, CONF_DISCOVERED_DEVICES, CONF_SETTINGS, CONF_STATION, DOMAIN, RobovacDPs
+from .eufy_clean.proto.cloud.station_pb2 import AutoActionCfg, CollectDustCfg, WashCfg
+from .eufy_clean.proto.cloud.undisturbed_pb2 import Undisturbed
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
+from .robot_settings import ANTI_DROP, DO_NOT_DISTURB, RobotSettingEntity, RobotSettings
 from .station import Station, StationSettingEntity
 
 
@@ -23,6 +25,8 @@ async def async_setup_entry(
         _add_when_reported(config_entry, props[CONF_COORDINATOR], async_add_devices)
         station = props[CONF_STATION]
         async_add_devices([AutoMopWashingSwitch(station), AutoEmptySwitch(station)])
+        settings = props[CONF_SETTINGS]
+        async_add_devices([DoNotDisturbSwitch(settings), AntiDropSwitch(settings), BoostIQSwitch(props[CONF_COORDINATOR])])
         _add_optional_station_switches(hass, config_entry, station, async_add_devices)
 
 
@@ -107,16 +111,21 @@ class AutoMopWashingSwitch(StationSwitch):
 
 
 class AutoEmptySwitch(StationSwitch):
-    """Empty the dust bin at the station."""
+    """Empty the dust bin at the station. Stations use one of two message formats for this."""
 
     def __init__(self, station: Station) -> None:
-        super().__init__(station, "auto_empty", "Auto Empty", "mdi:delete-restore", "collectdust_v2")
+        super().__init__(station, "auto_empty", "Auto Empty", "mdi:delete-restore", "collectdust_v2", "collectdust")
 
     def _get(self, settings: AutoActionCfg) -> bool:
-        return settings.collectdust_v2.sw.value
+        if settings.HasField("collectdust_v2"):
+            return settings.collectdust_v2.sw.value
+        return settings.collectdust.cfg != CollectDustCfg.CLOSE
 
     def _set(self, settings: AutoActionCfg, on: bool) -> None:
-        settings.collectdust_v2.sw.value = on
+        if settings.HasField("collectdust_v2"):
+            settings.collectdust_v2.sw.value = on
+        elif on != self._get(settings):
+            settings.collectdust.cfg = CollectDustCfg.ONCE if on else CollectDustCfg.CLOSE
 
 
 class OptionalStationSwitch(StationSwitch):
@@ -131,6 +140,70 @@ class OptionalStationSwitch(StationSwitch):
 
     def _set(self, settings: AutoActionCfg, on: bool) -> None:
         setattr(settings, self._key, on)
+
+
+class DoNotDisturbSwitch(RobotSettingEntity, SwitchEntity):
+    """The Do Not Disturb schedule."""
+
+    def __init__(self, settings: RobotSettings) -> None:
+        super().__init__(settings, DO_NOT_DISTURB, "do_not_disturb", "Do Not Disturb", "mdi:minus-circle-outline")
+
+    @property
+    def is_on(self) -> bool | None:
+        current = self.settings.get(DO_NOT_DISTURB)
+        return None if current is None else current.sw.value
+
+    async def _async_set(self, on: bool) -> None:
+        def change(settings: Undisturbed) -> None:
+            settings.sw.value = on
+
+        await self.settings.async_change_do_not_disturb(change)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._async_set(False)
+
+
+class AntiDropSwitch(RobotSettingEntity, SwitchEntity):
+    """Use the camera to spot drops. Eufy suggests turning it off if you have threshold ramps."""
+
+    def __init__(self, settings: RobotSettings) -> None:
+        super().__init__(settings, ANTI_DROP, "anti_drop", "Visual Anti-Drop", "mdi:stairs-down")
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.settings.get(ANTI_DROP)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.settings.async_set_anti_drop(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.settings.async_set_anti_drop(False)
+
+
+class BoostIQSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):
+    """More suction when it is needed, such as on carpet."""
+
+    _attr_name = "BoostIQ"
+    _attr_icon = "mdi:car-turbocharger"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        value = (self.coordinator.data or {}).get(BOOST_IQ_DPS)
+        return value if isinstance(value, bool) else None
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.coordinator.async_set_dps({BOOST_IQ_DPS: True})
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.coordinator.async_set_dps({BOOST_IQ_DPS: False})
 
 
 class AutoReturnCleaningSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):

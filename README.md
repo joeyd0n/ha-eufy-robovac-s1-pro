@@ -7,9 +7,11 @@ A custom integration for the Eufy RoboVac S1 Pro (T2080). It signs in to your Eu
 - Vacuum: start, pause, return to dock, fan speed
 - Camera: live floor map with rooms, the vacuum's position and its cleaning path
 - Sensors: battery, running status, total cleaning count, total cleaning area, clean and dirty water level
-- Selects: cleaning mode, suction power, water level, drying time, auto empty frequency, mop wash frequency
-- Buttons: start, pause, resume, return to dock, one per room, and wash mop, dry mop, stop drying and empty dust bin
-- Switches: auto-return cleaning, auto mop washing, auto empty, plus auto detergent and auto disinfectant if the station uses them
+- Selects: cleaning mode, suction power, water level, drying time, auto empty frequency, mop wash frequency, height detection
+- Number: volume
+- Times: Do Not Disturb start and end
+- Buttons: start, pause, resume, return to dock, one per room, and wash mop, dry mop, stop drying, empty dust bin and find robot
+- Switches: auto-return cleaning, Do Not Disturb, visual anti-drop, BoostIQ, auto mop washing, auto empty, plus auto detergent and auto disinfectant if the station uses them
 
 ## Install
 
@@ -57,7 +59,13 @@ The base station controls have not been tested on a real S1 Pro yet. Stay nearby
 - Mop wash frequency only changes what is counted: rooms, minutes or square metres. The number itself stays as set in the Eufy app, so check it there after switching.
 - Auto detergent and auto disinfectant appear the first time the station reports them as on.
 
-[dashboard_card.yaml](dashboard_card.yaml) is a ready-made card with the map, room buttons and station controls.
+Eufy recommends Do Not Disturb for keeping the station from emptying the dust bin at set times, so expect no automatic emptying during it.
+
+[dashboard_card.yaml](dashboard_card.yaml) is a ready-made card with the map, room buttons, station controls and robot settings.
+
+## Robot settings
+
+These have not been tested on a real S1 Pro yet. Do Not Disturb, visual anti-drop and height detection are unavailable until the vacuum reports them. If they stay that way, change the setting once in the Eufy app. Small Object Less Collision Mode and Activity Log Upload are not included, because how the vacuum reports them is not known.
 
 ## If a sensor shows unknown
 

@@ -18,10 +18,11 @@ try:
         Platform.SWITCH,
         Platform.NUMBER,
         Platform.SELECT,
+        Platform.TIME,
     ]
 except ImportError:
     # Fallback if Platform enum is not available
-    PLATFORMS = ["vacuum", "camera", "button", "sensor", "switch", "number", "select"]
+    PLATFORMS = ["vacuum", "camera", "button", "sensor", "switch", "number", "select", "time"]
 
 DOMAIN = "eufy_robovac_s1_pro"
 
@@ -33,10 +34,16 @@ CONF_DISCOVERED_DEVICES = "DISCOVERED_DEVICES"
 CONF_COORDINATOR = "COORDINATOR"
 CONF_MAP = "MAP"
 CONF_STATION = "STATION"
+CONF_SETTINGS = "SETTINGS"
 CONF_MANUAL_DEVICES = "MANUAL_DEVICES"
 CONF_DEVICE_IP = "DEVICE_IP"
 
 STATION_DPS = "173"
+DO_NOT_DISTURB_DPS = "157"
+BOOST_IQ_DPS = "159"
+FIND_ROBOT_DPS = "160"
+VOLUME_DPS = "161"
+SETTINGS_DPS = "176"
 
 
 class RobovacDPs(StrEnum):

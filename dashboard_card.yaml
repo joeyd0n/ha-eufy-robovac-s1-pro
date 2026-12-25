@@ -54,3 +54,16 @@ cards:
       - select.drying_time
       - switch.auto_empty
       - select.auto_empty_frequency
+  - type: entities
+    title: Robot settings
+    show_header_toggle: false
+    entities:
+      - switch.do_not_disturb
+      - time.do_not_disturb_start
+      - time.do_not_disturb_end
+      - switch.auto_return_cleaning
+      - switch.visual_anti_drop
+      - select.height_detection
+      - switch.boostiq
+      - number.volume
+      - button.find_robot

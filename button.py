@@ -7,7 +7,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 import asyncio
 import logging
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, CONF_STATION, DOMAIN, MAINTENANCE_ITEMS, RobovacDPs
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, CONF_STATION, DOMAIN, FIND_ROBOT_DPS, MAINTENANCE_ITEMS, RobovacDPs
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .mixins import CoordinatorTuyaDeviceUniqueIDMixin
 from .station import Station, StationEntity
@@ -49,6 +49,7 @@ async def async_setup_entry(
         devices.append(ResumeButton(coordinator=coordinator))
         devices.append(ReturnToDockButton(coordinator=coordinator))
         
+        devices.append(FindRobotButton(coordinator=coordinator))
         devices.extend(StationButton(props[CONF_STATION], *button) for button in STATION_BUTTONS)
 
         # Only add maintenance reset buttons if the reset DPS is available
@@ -215,6 +216,20 @@ class ReturnToDockButton(VacuumControlButton):
         await self.coordinator.async_request_refresh()
         
         logger.info("Return to dock command sent successfully")
+
+
+class FindRobotButton(VacuumControlButton):
+    """Button that makes the vacuum play a sound."""
+
+    _attr_name = "Find Robot"
+    _attr_icon = "mdi:map-marker-radius"
+
+    def __init__(self, coordinator: EufyTuyaDataUpdateCoordinator) -> None:
+        super().__init__(coordinator=coordinator)
+        self._attr_unique_id = f"{coordinator.tuya_client.device_id}_find_robot"
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_set_dps({FIND_ROBOT_DPS: True})
 
 
 class CleanRoomButton(VacuumControlButton):

@@ -11,8 +11,9 @@ from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_STATION, DOMAIN
-from .eufy_clean.proto.cloud.station_pb2 import AutoActionCfg, CollectDustCfgV2, Duration, WashCfg
+from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_SETTINGS, CONF_STATION, DOMAIN
+from .eufy_clean.proto.cloud.station_pb2 import AutoActionCfg, CollectDustCfg, CollectDustCfgV2, Duration, WashCfg
+from .robot_settings import HEIGHT, HEIGHT_DETECTION, RobotSettingEntity, RobotSettings
 from .station import Station, StationSettingEntity
 from .vacuum import parse_protobuf_fields
 
@@ -157,6 +158,7 @@ async def async_setup_entry(
 
         station = props[CONF_STATION]
         entities += [DryingTimeSelect(station), AutoEmptyFrequencySelect(station), MopWashFrequencySelect(station)]
+        entities.append(HeightDetectionSelect(props[CONF_SETTINGS]))
     
     async_add_entities(entities)
 
@@ -477,18 +479,25 @@ class AutoEmptyFrequencySelect(StationSelect):
     """How often the station empties the dust bin."""
 
     SMART = 2  # valid, but the compiled message has no name for it
+    # The older of the two message formats can only count cleans
+    CLEANS = {"Every clean": CollectDustCfg.ONCE, "Every 2 cleans": CollectDustCfg.TWICE}
     CHOICES = ["Smart", "15 min", "30 min", "45 min", "60 min"]
 
     def __init__(self, station: Station) -> None:
-        super().__init__(station, "auto_empty_frequency", "Auto Empty Frequency", "mdi:delete-clock", "collectdust_v2")
+        super().__init__(station, "auto_empty_frequency", "Auto Empty Frequency", "mdi:delete-clock", "collectdust_v2", "collectdust")
 
     @property
     def options(self) -> list[str]:
         """The choices, plus the current setting if it is a different one."""
+        settings = self.station.settings
+        if settings is not None and not settings.HasField("collectdust_v2") and settings.HasField("collectdust"):
+            return list(self.CLEANS)
         current = self.current_option
         return self.CHOICES if current is None or current in self.CHOICES else [*self.CHOICES, current]
 
     def _get(self, settings: AutoActionCfg) -> str | None:
+        if not settings.HasField("collectdust_v2"):
+            return next((name for name, cfg in self.CLEANS.items() if cfg == settings.collectdust.cfg), None)
         mode = settings.collectdust_v2.mode
         if mode.value == self.SMART:
             return "Smart"
@@ -500,6 +509,9 @@ class AutoEmptyFrequencySelect(StationSelect):
 
     def _set(self, settings: AutoActionCfg, option: str) -> None:
         if option == self._get(settings):
+            return
+        if not settings.HasField("collectdust_v2"):
+            settings.collectdust.cfg = self.CLEANS[option]
             return
         mode = settings.collectdust_v2.mode
         if option == "Smart":
@@ -527,3 +539,20 @@ class MopWashFrequencySelect(StationSelect):
 
     def _set(self, settings: AutoActionCfg, option: str) -> None:
         settings.wash.wash_freq.mode = self.MODES[option]
+
+
+class HeightDetectionSelect(RobotSettingEntity, SelectEntity):
+    """How careful the vacuum is about low furniture."""
+
+    _attr_options = list(HEIGHT_DETECTION)
+
+    def __init__(self, settings: RobotSettings) -> None:
+        super().__init__(settings, HEIGHT, "height_detection", "Height Detection", "mdi:arrow-expand-vertical")
+
+    @property
+    def current_option(self) -> str | None:
+        value = self.settings.get(HEIGHT)
+        return next((name for name, number in HEIGHT_DETECTION.items() if number == value), None)
+
+    async def async_select_option(self, option: str) -> None:
+        await self.settings.async_set_height_detection(HEIGHT_DETECTION[option])

@@ -4,6 +4,6 @@ This folder holds the map code from [jeppesens/eufy-clean](https://github.com/je
 
 Changes from the original:
 
-- Only the files needed for the floor map, room commands and base station are included. Camera video, the MQTT transport and everything else are left out.
+- Only the files needed for the floor map, room commands, base station and robot settings are included. Camera video, the MQTT transport and everything else are left out.
 - `__init__.py` files were added, and are empty except for `api/p2p`.
 - The files are otherwise unmodified.

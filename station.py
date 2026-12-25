@@ -166,11 +166,11 @@ class StationEntity(CoordinatorEntity):
 
 
 class StationSettingEntity(StationEntity):
-    """A station setting. part names the group of settings it belongs to, if any."""
+    """A station setting. parts are the groups of settings it can be in."""
 
-    def __init__(self, station: Station, key: str, name: str, icon: str, part: str | None = None) -> None:
+    def __init__(self, station: Station, key: str, name: str, icon: str, *parts: str) -> None:
         super().__init__(station, key, name, icon)
-        self._part = part
+        self._parts = parts
 
     @property
     def available(self) -> bool:
@@ -179,5 +179,5 @@ class StationSettingEntity(StationEntity):
         return (
             super().available
             and settings is not None
-            and (self._part is None or settings.HasField(self._part))
+            and (not self._parts or any(settings.HasField(part) for part in self._parts))
         )
