@@ -11,7 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MANUAL_DEVICES, CONF_MAP, CONF_SETTINGS, CONF_STATION, DOMAIN, PLATFORMS
 from .coordinators import EufyTuyaDataUpdateCoordinator
@@ -95,6 +95,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return True
 
 
+def _merge_group_devices(hass: HomeAssistant, entry: ConfigEntry, device_id: str) -> None:
+    """Bring back entities that versions 1.6.0 and 1.6.1 put in separate devices."""
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    old = {(DOMAIN, f"{device_id}_{group}") for group in ("map", "rooms", "station", "settings")}
+    main = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, device_id)}, **MAIN_DEVICE
+    )
+    for device in list(dr.async_entries_for_config_entry(devices, entry.entry_id)):
+        if not old & device.identifiers:
+            continue
+        # Removing a device also removes its entities, so move them first
+        for entity in list(er.async_entries_for_device(entities, device.id, include_disabled_entities=True)):
+            entities.async_update_entity(entity.entity_id, device_id=main.id)
+        devices.async_remove_device(device.id)
+
+
 async def _async_add_device(
     hass: HomeAssistant, entry: ConfigEntry, tuya_session: TuyaAPISession, home_id, device: dict, host: str
 ) -> None:
@@ -124,10 +141,7 @@ async def _async_add_device(
         # Still add the device, it might come online later
         logger.warning("Could not get initial data for device %s at %s: %s", device_id, host, e)
 
-    # The devices for the map, rooms, base station and settings link to this one, so create it first
-    dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={(DOMAIN, device_id)}, **MAIN_DEVICE
-    )
+    _merge_group_devices(hass, entry, device_id)
 
     station = Station(hass, coordinator)
     entry.async_on_unload(station.async_start())

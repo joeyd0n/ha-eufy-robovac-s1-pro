@@ -9,7 +9,7 @@ import logging
 
 from .const import CONF_COORDINATOR, CONF_DISCOVERED_DEVICES, CONF_MAP, CONF_STATION, DOMAIN, FIND_ROBOT_DPS, MAINTENANCE_ITEMS, RobovacDPs
 from .coordinators import EufyTuyaDataUpdateCoordinator
-from .mixins import GROUP_ROOMS, CoordinatorTuyaDeviceUniqueIDMixin, group_device_info
+from .mixins import GROUP_ROOM, CoordinatorTuyaDeviceUniqueIDMixin, name_without_group
 from .station import Station, StationEntity
 
 logger = logging.getLogger(__name__)
@@ -242,12 +242,12 @@ class CleanRoomButton(VacuumControlButton):
         self._map = robot_map
         self._map_id = map_id
         self._room_id = room_id
-        self._attr_name = f"Clean {robot_map.rooms[room_id]}"
+        self._attr_name = GROUP_ROOM + robot_map.rooms[room_id]
         self._attr_unique_id = f"{robot_map.coordinator.tuya_client.device_id}_clean_room_{map_id}_{room_id}"
 
     @property
-    def device_info(self) -> DeviceInfo:
-        return group_device_info(self.coordinator.tuya_client.device_id, GROUP_ROOMS)
+    def suggested_object_id(self) -> str:
+        return f"Clean {name_without_group(self.name)}"
 
     @property
     def available(self) -> bool:
@@ -261,7 +261,7 @@ class CleanRoomButton(VacuumControlButton):
     @callback
     def _on_map_update(self) -> None:
         if self.available:
-            self._attr_name = f"Clean {self._map.rooms[self._room_id]}"
+            self._attr_name = GROUP_ROOM + self._map.rooms[self._room_id]
         self.async_write_ha_state()
 
     async def async_press(self) -> None:

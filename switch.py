@@ -9,7 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import CONF_COORDINATOR, BOOST_IQ_DPS, CONF_DISCOVERED_DEVICES, CONF_SETTINGS, CONF_STATION, DOMAIN, RobovacDPs
 from .eufy_clean.proto.cloud.station_pb2 import AutoActionCfg, CollectDustCfg, WashCfg
 from .eufy_clean.proto.cloud.undisturbed_pb2 import Undisturbed
-from .mixins import GROUP_SETTINGS, CoordinatorTuyaDeviceUniqueIDMixin
+from .mixins import GROUP_SETTINGS, GroupedNameMixin, CoordinatorTuyaDeviceUniqueIDMixin
 from .robot_settings import ANTI_DROP, DO_NOT_DISTURB, RobotSettingEntity, RobotSettings
 from .station import Station, StationSettingEntity
 
@@ -183,11 +183,10 @@ class AntiDropSwitch(RobotSettingEntity, SwitchEntity):
         await self.settings.async_set_anti_drop(False)
 
 
-class BoostIQSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):
+class BoostIQSwitch(GroupedNameMixin, CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):
     """More suction when it is needed, such as on carpet."""
 
-    _device_group = GROUP_SETTINGS
-    _attr_name = "BoostIQ"
+    _attr_name = GROUP_SETTINGS + "BoostIQ"
     _attr_icon = "mdi:car-turbocharger"
     _attr_entity_category = EntityCategory.CONFIG
 
@@ -207,10 +206,9 @@ class BoostIQSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, Switc
         await self.coordinator.async_set_dps({BOOST_IQ_DPS: False})
 
 
-class AutoReturnCleaningSwitch(CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):
+class AutoReturnCleaningSwitch(GroupedNameMixin, CoordinatorTuyaDeviceUniqueIDMixin, CoordinatorEntity, SwitchEntity):
 
-    _device_group = GROUP_SETTINGS
-    _attr_name = "Auto-return cleaning"
+    _attr_name = GROUP_SETTINGS + "Auto-return cleaning"
     _attr_icon = "mdi:autorenew"
     _attr_entity_category = EntityCategory.CONFIG
 

@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_DISCOVERED_DEVICES, CONF_MAP, DOMAIN
-from .mixins import GROUP_MAP, group_device_info
+from .mixins import device_info
 from .robot_map import RobotMap
 
 
@@ -31,7 +31,7 @@ class MapCamera(Camera):
         self._map = robot_map
         device_id = robot_map.coordinator.tuya_client.device_id
         self._attr_unique_id = f"{device_id}_map"
-        self._attr_device_info = group_device_info(device_id, GROUP_MAP)
+        self._attr_device_info = device_info(device_id)
 
     @property
     def available(self) -> bool:

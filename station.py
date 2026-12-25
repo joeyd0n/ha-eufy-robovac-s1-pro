@@ -17,7 +17,7 @@ from .eufy_clean.proto.cloud.station_pb2 import (
     StationResponse,
 )
 from .eufy_clean.utils import decode, encode_message
-from .mixins import GROUP_STATION, group_device_info
+from .mixins import GROUP_STATION, GroupedNameMixin, device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -152,17 +152,17 @@ def _level_name(level: int) -> str | None:
     return WATER_LEVELS[level] if level < len(WATER_LEVELS) else None
 
 
-class StationEntity(CoordinatorEntity):
+class StationEntity(GroupedNameMixin, CoordinatorEntity):
     """Base class for the station's entities."""
 
     def __init__(self, station: Station, key: str, name: str, icon: str) -> None:
         super().__init__(coordinator=station.coordinator)
         self.station = station
         device_id = station.coordinator.tuya_client.device_id
-        self._attr_name = name
+        self._attr_name = GROUP_STATION + name
         self._attr_icon = icon
         self._attr_unique_id = f"{device_id}_station_{key}"
-        self._attr_device_info = group_device_info(device_id, GROUP_STATION)
+        self._attr_device_info = device_info(device_id)
 
 
 class StationSettingEntity(StationEntity):

@@ -15,7 +15,7 @@ from .const import DO_NOT_DISTURB_DPS, SETTINGS_DPS
 from .coordinators import EufyTuyaDataUpdateCoordinator
 from .eufy_clean.proto.cloud.undisturbed_pb2 import Undisturbed, UndisturbedRequest, UndisturbedResponse
 from .eufy_clean.utils import decode, encode_message, encode_varint
-from .mixins import GROUP_SETTINGS, group_device_info
+from .mixins import GROUP_SETTINGS, GroupedNameMixin, device_info
 from .vacuum import parse_protobuf_fields
 
 _LOGGER = logging.getLogger(__name__)
@@ -138,7 +138,7 @@ class RobotSettings:
             self._pending.pop(key)[1]()
 
 
-class RobotSettingEntity(CoordinatorEntity):
+class RobotSettingEntity(GroupedNameMixin, CoordinatorEntity):
     """Base class for entities that show one of these settings."""
 
     _attr_entity_category = EntityCategory.CONFIG
@@ -148,10 +148,10 @@ class RobotSettingEntity(CoordinatorEntity):
         self.settings = settings
         self._setting = setting
         device_id = settings.coordinator.tuya_client.device_id
-        self._attr_name = name
+        self._attr_name = GROUP_SETTINGS + name
         self._attr_icon = icon
         self._attr_unique_id = f"{device_id}_setting_{key}"
-        self._attr_device_info = group_device_info(device_id, GROUP_SETTINGS)
+        self._attr_device_info = device_info(device_id)
 
     @property
     def available(self) -> bool:
