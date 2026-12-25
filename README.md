@@ -21,7 +21,7 @@ Requires Home Assistant 2025.1 or later.
 
 **HACS / Marketplace:** Home Assistant 2026.11 and later include the Marketplace, which replaces HACS.
 
-- **Marketplace:** go to Settings > Marketplace, select **Add from link** and enter `https://github.com/joeyd0n/ha-eufy-robovac-s1-pro`. It asks you to connect a GitHub account if you haven't yet. Then open the repository in the list and select **Install**.
+- **Marketplace:** go to Settings > Marketplace, select **Add from link** and enter `https://github.com/joeyd0n/ha-eufy-robovac-s1-pro`. Then open the repository in the list and select **Install**.
 - **HACS (before 2026.11):** add the same link as a custom repository of type Integration, then download it.
 
 Restart Home Assistant afterwards.
